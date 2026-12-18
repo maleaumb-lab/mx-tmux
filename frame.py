@@ -1,0 +1,30 @@
+"""Wrap the dashboard text in a heavy frame (┏━┓┃┗━┛) drawn just inside the pane edge.
+Next to tmux's thin border it reads as a thicker outline: the dashboard stands out from the tabs.
+stdin: ANSI text. argv: pane width, pane height, colour as an SGR tail ("5;220" or "2;r;g;b").
+Prints exactly <height> lines (bottom, then top line give way when the content needs them), each <width> columns, with no trailing newline (no scroll)."""
+import re, sys, unicodedata
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+def cw(ch):
+    return 2 if unicodedata.east_asian_width(ch) in "WF" else 0 if unicodedata.combining(ch) else 1
+def fit(s, w):
+    out, used, i = [], 0, 0
+    while i < len(s):
+        m = ANSI.match(s, i)
+        if m:
+            if m.group().endswith("m"): out.append(m.group())   # keep colours, drop cursor/erase codes
+            i = m.end(); continue
+        c = s[i]
+        if used + cw(c) > w: break
+        out.append(c); used += cw(c); i += 1
+    return "".join(out) + "\x1b[0m" + " " * (w - used)
+W, H, col = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+C, N = f"\x1b[38;{col}m", "\x1b[0m"
+lines = sys.stdin.read().rstrip("\n").split("\n")
+iw = max(W - 2, 0)
+# tight on space (banner, 8 tabs): the content wins: the bottom line goes first, then the top line
+bottom = len(lines) <= H - 2
+top = len(lines) <= H - 1
+ih = max(H - bottom - top, 0)
+body = [fit(l, iw) for l in lines[:ih]] + [" " * iw] * max(0, ih - len(lines))
+rows = ([C + "┏" + "━" * iw + "┓" + N] if top else []) + [C + "┃" + N + b + C + "┃" + N for b in body] + ([C + "┗" + "━" * iw + "┛" + N] if bottom else [])
+sys.stdout.write("\n".join(rows[:H]))

@@ -1,0 +1,16 @@
+#!/bin/zsh
+# preview.sh only (MT_CLAUDE_BIN points here): starts the real Claude Code, but with THIS checkout's board hooks.
+# The global hooks in ~/.claude/settings.json call the live checkout (~/.config/tmux-board/state-hook.py), whose
+# alerts.sh knows nothing of the model look and would strip it at every event. They do nothing without TMUX_PANE,
+# so Claude starts without it and the hooks added here get the pane id written into their command line.
+D=${0:A:h:h}
+real=${MT_REAL_CLAUDE:-$HOME/.local/bin/claude}; [[ -x $real ]] || real=$(whence -p claude) || { print -u2 "claude not found"; exit 1; }
+pane=$TMUX_PANE
+[[ $pane == %<-> ]] || exec "$real" "$@"
+json=$(jq -nc --arg p "$pane" --arg d "$D" '
+  def cmd($e): "TMUX_PANE=\($p) \($d | @sh)/state-hook.py \($e) 2>/dev/null || true";
+  {hooks: (["SessionStart","UserPromptSubmit","PreToolUse","PostToolUse","PermissionRequest","Notification","Stop","SessionEnd"]
+            | map({key: ., value: [{hooks: [{type: "command", command: cmd(.), timeout: 5}]}]}) | from_entries),
+   statusLine: {type: "command", command: "TMUX_PANE=\($p) \($d | @sh)/statusline-tee.sh"}}') || exit 1
+unset TMUX_PANE
+exec "$real" --settings "$json" "$@"

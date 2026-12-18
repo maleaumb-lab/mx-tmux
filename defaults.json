@@ -1,0 +1,64 @@
+{
+  "colours": {
+    "highlight": "colour220",
+    "input": "colour160",
+    "review": "colour27",
+    "working": "colour41",
+    "title_active": "colour220",
+    "title": "colour245",
+    "path": "colour211"
+  },
+  "alerts": {
+    "enabled": true,
+    "input": {
+      "badge": true,
+      "fill": false,
+      "outline": false,
+      "blink": false
+    },
+    "review": {
+      "badge": true,
+      "fill": false,
+      "outline": false,
+      "blink": false
+    }
+  },
+  "notifications": {
+    "enabled": true,
+    "input": true,
+    "review": true,
+    "done": true,
+    "sound": false
+  },
+  "actions": {
+    "enabled": true,
+    "auto_git": true
+  },
+  "git": {
+    "enabled": true,
+    "pr": true
+  },
+  "layout": {
+    "mode": "grid",
+    "banner_height": 12
+  },
+  "sidebar": {
+    "width": 22
+  },
+  "llm": {
+    "default": "shell"
+  },
+  "llm_look": {
+    "enabled": true,
+    "strength": "full"
+  },
+  "app": {
+    "icon": "10"
+  },
+  "view": {
+    "enabled": true,
+    "browser": "auto",
+    "place": "tab",
+    "show": "tab"
+  }
+}
