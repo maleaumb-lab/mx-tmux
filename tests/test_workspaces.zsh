@@ -800,3 +800,23 @@ test_second_close_click_on_the_word_close() {
   W click 3 20 ""; assert_eq "$(tmux show -v -t board-2 @ws_armed)" 1 armed || return 1
   W click 3 13 ""; ! tmux has-session -t "=board-2" 2>/dev/null || { print 'a click on "Close?" did not close'; return 1; }
 }
+
+# ---- a click on a board that is still being laid out waits for the layout (2026-12-23: the bar and the dashboard ended in hidden windows)
+test_switch_during_a_layout_change_waits() {
+  two; trap t_teardown EXIT
+  local mode i b k
+  for mode in banner grid; do
+    "$ROOT/layout.sh" to $mode board-2 &
+    for i in {1..400}; do (( $(tmux list-windows -t "=board-2" -F x | wc -l) > 1 )) && break; sleep 0.01; done
+    (( i < 400 )) || { print "$mode: never caught the layout half-way"; return 1; }
+    W switch board-2 "" || return 1
+    wait
+    for b in board board-2; do for k in SIDEBAR DASHBOARD; do
+      assert_eq "$(tmux list-panes -s -t "=$b" -F '#{@label}' | grep -c $k)" 1 "$mode: $b has one $k" || return 1
+    done; done
+    assert_eq "$(tmux list-windows -t "=board-2" -F x | wc -l | tr -d ' ')" 1 "$mode: nothing left in a hidden window" || return 1
+    assert_eq "$(live SIDEBAR | cut -d' ' -f1) $(live DASHBOARD | cut -d' ' -f1)" "board-2 board-2" "$mode: live panes on the board shown" || return 1
+    assert_eq "$([[ -e $MT_STATE/ws.lock ]] && print left)" "" "$mode: lock released" || return 1
+    W switch board "" || return 1
+  done
+}

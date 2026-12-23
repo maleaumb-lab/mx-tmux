@@ -10,6 +10,31 @@ zmodload zsh/datetime 2>/dev/null; zmodload -F zsh/stat b:zstat 2>/dev/null
 MT_TILE='#{==:#{pane_floating_flag},0}'
 MT_PARK=mt-park        # hidden session that holds the live CRM box while no grid board shows it
 
+# ---- one script at a time moves panes between cells: ws.sh (switch, new, close ...) and layout.sh (grid <-> banner, +).
+# A lock left by a dead run is taken over. What the holder starts (layout.sh -> `ws.sh settle`) finds MT_WS_OWNER and
+# works inside the holder's lock; only the holder removes it.
+LOCKED=0
+lock() {
+  (( LOCKED )) && { (( LOCKED++ )); return 0; }
+  local d=${MT_STATE:-$HOME/.config/tmux-board/state}/ws.lock i old
+  mkdir -p ${d:h}
+  [[ -n $MT_WS_OWNER && "$(cat $d/pid 2>/dev/null)" == $MT_WS_OWNER ]] && { LOCKED=1; return 0; }
+  for i in {1..300}; do
+    mkdir $d 2>/dev/null && break
+    old=$(cat $d/pid 2>/dev/null)
+    [[ -n $old ]] && ! kill -0 $old 2>/dev/null && rm -rf $d
+    sleep 0.1
+    (( i == 300 )) && { rm -rf $d; mkdir $d 2>/dev/null; }   # 30 s: longer than any layout change
+  done
+  print $$ > $d/pid 2>/dev/null; LOCKED=1; export MT_WS_OWNER=$$
+}
+unlock() {
+  (( LOCKED > 1 )) && { (( LOCKED-- )); return 0; }
+  local d=${MT_STATE:-$HOME/.config/tmux-board/state}/ws.lock
+  [[ "$(cat $d/pid 2>/dev/null)" == $$ ]] && { rm -rf $d; unset MT_WS_OWNER; }
+  LOCKED=0
+}
+
 # ---- model look (settings llm_look.enabled, llm_look.strength = subtle | full)
 # A Claude tab wears Claude Code's colours, a ChatGPT (Codex) tab ChatGPT's; shells, the boards bar, the dashboard,
 # the CRM box and placeholders never do. tmux colours: a terminal without 24-bit colour gets the nearest of the 256.

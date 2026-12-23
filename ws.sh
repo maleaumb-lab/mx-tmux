@@ -19,7 +19,7 @@ export PATH=/opt/homebrew/bin:/usr/bin:/bin
 R=${0:A:h}; source "$R/mt.zsh"
 ST=${MT_STATE:-$HOME/.config/tmux-board/state}
 KINDS=(SIDEBAR DASHBOARD CRM)
-typeset -a TOUCHED; MOVED=0; SNAP=""; LOCKED=0
+typeset -a TOUCHED; MOVED=0; SNAP=""
 
 resnap() { SNAP=$(tmux list-panes -a -F '#{pane_id}|#{session_name}|#{@shared}|#{@slot}|#{@label}|#{pane_pid}|#{pane_floating_flag}' 2>/dev/null); }
 real() { print -r -- "$SNAP" | awk -F'|' -v k=$1 '$3==k{print $1, $2, $6; exit}'; }             # "<pane> <session> <pid>" of the live pane
@@ -43,25 +43,6 @@ live_cmd() {
     DASHBOARD) print -r -- "${(q)R}/dashboard.sh" ;;
     CRM) print -r -- "${(q)R}/crmdash.sh -w; exec ${SHELL:-/bin/zsh} -l" ;;
   esac
-}
-
-lock() {  # one ws.sh at a time moves panes; a lock left by a dead run is taken over
-  (( LOCKED )) && { (( LOCKED++ )); return 0; }
-  local d=$ST/ws.lock i old
-  mkdir -p $ST
-  for i in {1..60}; do
-    mkdir $d 2>/dev/null && break
-    old=$(<$d/pid) 2>/dev/null
-    [[ -n $old ]] && ! kill -0 $old 2>/dev/null && rm -rf $d
-    sleep 0.1
-    (( i == 60 )) && { rm -rf $d; mkdir $d 2>/dev/null; }
-  done
-  print $$ > $d/pid 2>/dev/null; LOCKED=1
-}
-unlock() {
-  (( LOCKED > 1 )) && { (( LOCKED-- )); return 0; }
-  [[ $(<$ST/ws.lock/pid) == $$ ]] 2>/dev/null && rm -rf $ST/ws.lock
-  LOCKED=0
 }
 
 promote() {  # promote <placeholder> <kind> : a placeholder (only ever a pane this script made) becomes the live pane

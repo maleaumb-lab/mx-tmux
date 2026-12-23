@@ -156,13 +156,15 @@ banner_add() {  # banner_add <clicked pane> <session>
   fi
   build_banner $s "${cols[1]}" "${cols[2]:-}" "${cols[3]:-}"
   finish $s banner; tmux select-pane -t $new
-  "$R/llm.sh" start "$new" || true
+  NEWTAB=$new
 }
 
-case $1 in
-  to) to $2 $3 >/dev/null ;;
+case $1 in   # to / banner-add take panes out of the window and back: no board switch may swap panes meanwhile
+  to) lock; { to $2 $3 >/dev/null } always { unlock } ;;
   mode) m=$(tmux show -v -t ${2:-$(tmux display -p '#{session_name}')} @layout 2>/dev/null); print -r -- ${m:-grid} ;;
-  banner-add) banner_add $2 ${3:-$(tmux display -p -t ${${2:#auto}:-.} '#{session_name}')} >/dev/null ;;
+  banner-add) NEWTAB=""; s=${3:-$(tmux display -p -t ${${2:#auto}:-.} '#{session_name}')}
+          lock; { banner_add $2 $s >/dev/null } always { unlock }
+          [[ -n $NEWTAB ]] && "$R/llm.sh" start "$NEWTAB" >/dev/null; true ;;
   resize) s=${2:-$(tmux display -p '#{session_name}')}; prep $s; busy $s
           if [[ $(tmux show -v -t $s @layout 2>/dev/null) == banner ]]; then size_banner $s
           elif [[ -n $SB ]]; then grid_bar $s; fi   # the boards bar keeps its width when the window changes
