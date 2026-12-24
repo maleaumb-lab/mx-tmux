@@ -6,9 +6,11 @@ B='BOARD=#{session_name}'
 # one settings read for everything (each settings.sh call costs a jq run)
 v=("${(@f)$("$D/settings.sh" get-many colours.highlight colours.input colours.review colours.working colours.title_active colours.title colours.path alerts.enabled alerts.input.badge alerts.review.badge llm_look.enabled llm_look.strength)}")
 CH=$v[1] CI=$v[2] CR=$v[3] CW=$v[4] CTA=$v[5] CT=$v[6] CP=$v[7] AE=$v[8] BI=$v[9] BR=$v[10] LE=$v[11] LS=$v[12]
-# every tmux command below is queued and sent as ONE tmux call at the end (48 process starts -> 1)
+# every tmux command below is queued and sent in two tmux calls (48 process starts -> 2)
 typeset -a Q; tmux() { Q+=("$@" ";"); }
 tmux set -t $S mouse on
+# a selection must reach the Mac clipboard: Apple Terminal ignores tmux's own clipboard escape (OSC 52)
+tmux set -s copy-command 'LC_CTYPE=UTF-8 pbcopy'
 tmux set -t $S pane-border-status top
 tmux set -t $S pane-active-border-style "fg=$CH"
 tmux set -t $S status-style 'bg=colour235,fg=colour250'
@@ -120,6 +122,8 @@ tmux set-hook -t $S window-resized "run-shell \"'$D/layout.sh' resize #{session_
 tmux set -t $S status-left-length 60
 tmux set -t $S status-left '#{?#{==:#{client_key_table},move},#[bg=colour208 fg=colour16 bold] MOVE ←↑↓→ swap · Esc done #[default] ,}#{?#{==:#{client_key_table},resize},#[bg=colour33 fg=colour231 bold] RESIZE ←↑↓→ · Esc done #[default] ,}#{?#{==:#{client_key_table},root},#[fg=colour245] ^b m move · ^b r resize ,}'
 
+command tmux "${Q[@]}"; Q=()   # sent in two calls: tmux refuses one over 16 KB ("command too long")
+
 # ---- drag and drop: grab a tab by its title row (title text and the line next to it, one text row tall),
 # release on another tab: they swap. Drags on other borders still resize. The dashboard never moves.
 TITLE='#{&&:#{&&:#{==:#{mouse_y},#{e|-:#{pane_top},1}},#{&&:#{!=:#{@label},DASHBOARD},#{!=:#{pane_floating_flag},1}}},#{&&:#{!=:#{@label},SIDEBAR},#{==:#{@slot},}}}'
@@ -131,11 +135,15 @@ tmux bind-key -n MouseDrag1Border if -F '#{||:#{@drag_src},#{@pdrag}}' '' \
 # while a tab is being carried, don't start a text selection in the panes it passes over
 tmux bind-key -n MouseDrag1Pane if -F '#{@drag_src}' '' \
   "set -g @pdrag 1 ; if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' 'send-keys -M' 'copy-mode -M'"
+# a text selection released outside its own tab (border, other tab, title row, status bar) is copied too:
+# tmux only copies when the release lands in the selecting pane, which is still the active one
+COPYSEL="if -F -t '{active}' '#{selection_present}' \"send-keys -t '{active}' -X copy-pipe-and-cancel\""
 for w in Border Pane; do
   tmux bind-key -n MouseDragEnd1$w if -F '#{@drag_src}' \
     "run-shell \"$B '$D/tabs.sh' drop #{@drag_src} #{mouse_x} #{mouse_y}\" ; set -gu @drag_src ; set -gu @pdrag" \
-    "set -gu @pdrag ; $([[ $w == Pane ]] && print 'send-keys -M' || print 'set -gu @drag_src')"
+    "set -gu @pdrag ; $([[ $w == Pane ]] && print 'send-keys -M' || print 'set -gu @drag_src') ; $COPYSEL"
 done
+for w in Status StatusLeft StatusRight StatusDefault; do tmux bind-key -n MouseDragEnd1$w "set -gu @pdrag ; set -gu @drag_src ; $COPYSEL"; done
 # frame row above the status line: carries the bottom edge of outlined boxes (alerts.sh writes @frame)
 tmux set -t $S status 2
 tmux set -t $S 'status-format[0]' '#[fill=default bg=default]#{@frame}'
