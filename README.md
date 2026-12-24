@@ -1,6 +1,19 @@
-# MultitaskTmux
+# MX Tmux: a tmux dashboard for Claude Code and Codex on macOS
 
-A tmux "control board" for running Claude Code, Codex, and shells side by side on macOS.
+Run several Claude Code and Codex sessions side by side in tmux, and see which one needs your input. Free and open source (MIT).
+
+[![MX Tmux: Claude Code and Codex sessions in tmux around a dashboard](docs/mx-tmux-board.png)](https://bybeyond.fr/en/apps/mx-tmux)
+
+**[See the 57-second film and the overview](https://bybeyond.fr/en/apps/mx-tmux)** · [en français](https://bybeyond.fr/fr/apps/mx-tmux) · **[Install guide](INSTALL.md)**
+
+- **Needs input / ready for review**: each tab gets a red or blue badge, the dashboard counts them, and a Mac notification tells you when you are elsewhere.
+- **Allow once**: approve a Claude Code or Codex permission from the bar, without looking for the tab.
+- **Claude Code, Codex or a shell** in any tab, 4 to 8 terminals per board, one board per project.
+- **Three panels** show the output of any command: deploys, to-do list, tickets.
+
+The app installs under the name **MultitaskTmux**.
+
+## The board
 
 ```
 3x3 grid, the centre cell is the dashboard
