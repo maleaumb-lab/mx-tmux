@@ -4,12 +4,12 @@ Run several Claude Code and Codex sessions side by side in tmux, and see which o
 
 [![MX Tmux: Claude Code and Codex sessions in tmux around a dashboard](docs/mx-tmux-board.png)](https://bybeyond.fr/en/apps/mx-tmux)
 
-**[See the 35-second film and the overview](https://bybeyond.fr/en/apps/mx-tmux)** · [en français](https://bybeyond.fr/fr/apps/mx-tmux) · **[Install guide](INSTALL.md)**
+**[See the 39-second film and the overview](https://bybeyond.fr/en/apps/mx-tmux)** · [en français](https://bybeyond.fr/fr/apps/mx-tmux) · **[Install guide](INSTALL.md)**
 
 - **Needs input / ready for review**: each tab gets a red or blue badge, the dashboard counts them, and a Mac notification tells you when you are elsewhere.
 - **Claude Code and Codex call each other**: run `./install-skills.sh` once, and one can hand a task to the other. The answer comes back to the tab that asked.
 - **Allow once**: approve a Claude Code or Codex permission from the bar, without looking for the tab.
-- **Claude Code, Codex or a shell** in any tab, 4 to 8 terminals per board, one board per project.
+- **Claude Code, Codex or a shell** in any tab (other terminal tools, such as Gemini's or Perplexity's, run in a shell tab), 4 to 8 terminals per board, one board per project.
 - **Three panels** show the output of any command: deploys, to-do list, tickets.
 
 The app installs under the name **MultitaskTmux**.
