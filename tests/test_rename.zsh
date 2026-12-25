@@ -54,3 +54,55 @@ test_box_board_mode() {
   tmux send-keys -t $b 'Sales Q4' Enter; sleep 0.6
   assert_eq "$(tmux show -v -t board @task_name)" "Sales Q4" saved
 }
+
+rclicks() {  # rclicks <session> "<pane> <dx> <dy>|<text that must appear>|<text to type, may be empty>"... : real right clicks from a real client
+  /usr/bin/python3 -I - "$@" <<'PYTHON'
+import fcntl, os, pty, select, struct, subprocess, sys, termios, time
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 61, 202, 0, 0))
+    os.environ["TERM"] = "xterm-256color"
+    os.execvp("tmux", ["tmux", "attach", "-t", sys.argv[1]])
+def read(wanted, secs):
+    out, end = b"", time.monotonic() + secs
+    while time.monotonic() < end:
+        if select.select([fd], [], [], 0.05)[0]:
+            try: out += os.read(fd, 65536)
+            except OSError: break
+            if wanted and wanted in out: return True
+    return not wanted
+bad = 0
+try:
+    read(b"", 1.0)
+    for step in sys.argv[2:]:
+        at, wanted, typed = step.split("|")
+        pane, dx, dy = at.split()      # asked now: attaching a client moves the panes
+        left, top = map(int, subprocess.run(["tmux", "display", "-p", "-t", pane, "#{pane_left} #{pane_top}"], capture_output=True, text=True).stdout.split())
+        x, y = left + int(dx), top + int(dy)     # dy 0 = the title row, 1 = the first line inside
+        os.write(fd, f"\x1b[<2;{x};{y}M\x1b[<2;{x};{y}m".encode())
+        if not read(wanted.encode(), 4):
+            print(f"    right click at {at}: no '{wanted}'"); bad = 1
+        time.sleep(0.4)
+        os.write(fd, (typed + "\r").encode() if typed else b"\x1b")
+        read(b"", 0.7)
+finally:
+    os.close(fd); os.waitpid(pid, 0)
+sys.exit(bad)
+PYTHON
+}
+test_right_click_on_a_name_renames_tab_or_board() {
+  t_env; trap t_teardown EXIT; t_board board 4; t_board board-2 4
+  "$ROOT/ws.sh" switch board >/dev/null 2>&1; sleep 0.5
+  local p=$(pid_of T1) q=$(pid_of T3) d=$(pid_of DASHBOARD) sb=$(pid_of SIDEBAR) y i
+  local -a rows=("${(@f)$(tmux capture-pane -p -t $sb)}")
+  for i in {1..$#rows}; do [[ $rows[i] == *board-2* ]] && y=$i; done
+  [[ -n $y ]] || { print "board-2 not in the bar"; return 1; }
+  rclicks board "$p 6 0|Rename tab|Checkout" "$q 6 0|Rename tab|" "$sb 5 $y|Rename board|Second" "$d 6 0|Rename board|First" || return 1
+  assert_eq "$(N get $p)" Checkout 'tab under the pointer' && assert_eq "$(N get $q)" '' 'Esc changes nothing' || return 1
+  assert_eq "$(BOARD=board-2 "$ROOT/name.sh" get board)" Second 'board in the bar, not the one on screen' &&
+    assert_eq "$(N get board)" First 'dashboard title = this board'
+}
+test_right_click_inside_a_tab_is_still_the_note() {
+  t_setup; trap t_teardown EXIT
+  rclicks board "$(pid_of T1) 6 4|Hand-over note|" && assert_has "$(tmux list-keys -T root MouseDown3StatusRight)" 'ws.sh' 'status bar bound'
+}

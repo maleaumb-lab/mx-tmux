@@ -19,7 +19,7 @@ D = pathlib.Path(__file__).parent
 # rare symbols (Unicode "large type pieces") that no font of macOS draws. weight: extra line width in SVG units (24 = the logo)
 LOGOS = {"claude": (0x1CE1A, 0), "codex": (0x1CE1C, 0), "gemini": (0x1CE1E, 0), "perplexity": (0x1CE20, .7)}
 EM, CELL = 2048, 1266                # SF Mono's cell: Terminal's default font; Menlo's differs by 2 %
-SIZE, MIDDLE = 2150, 728             # height of a logo, and the middle of a line of text
+SIZE, MIDDLE = 2440, 728             # height of a logo (a whole line: more would be cut off), and the middle of the line
 
 
 def outline(name, weight):
@@ -60,7 +60,7 @@ fb.setupGlyf(glyphs)
 fb.setupHorizontalMetrics({g: (CELL, glyphs[g].xMin if hasattr(glyphs[g], "xMin") else 0) for g in glyphs})
 fb.setupHorizontalHeader(ascent=1950, descent=-494)
 fb.setupNameTable({"familyName": "MX Tmux Logos", "styleName": "Regular", "psName": "MXTmuxLogos-Regular",
-                   "uniqueFontIdentifier": "MXTmuxLogos 1.0", "fullName": "MX Tmux Logos", "version": "Version 1.0"})
+                   "uniqueFontIdentifier": "MXTmuxLogos 1.1", "fullName": "MX Tmux Logos", "version": "Version 1.1"})
 fb.setupOS2(sTypoAscender=1950, sTypoDescender=-494, usWinAscent=1950, usWinDescent=494)
 fb.setupPost(isFixedPitch=1)
 fb.save(D / "MXTmuxLogos.ttf")

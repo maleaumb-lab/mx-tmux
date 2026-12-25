@@ -27,7 +27,9 @@ tmux set -t $S set-titles-string '#{?#{@task_name},#{@task_name},MultitaskTmux}'
 M=""
 if [[ $LE == true ]]; then
   for m in claude codex perplexity gemini; do
-    if [[ $LS == full ]]; then M+="#{?$(mt_look_on $m),#[bg=$MT_LOOK[$m.acc] fg=$MT_LOOK[$m.ink] bold] $MT_LOOK[$m.mark] #{?#{e|>=:#{pane_width},80},$MT_LOOK[$m.name] ,}#[default],}"
+    if [[ $LS == full && -n $MT_LOOK[logos] ]]; then   # a real logo: no box, in its own colour, with the name where the tab is wide
+      M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc]] $MT_LOOK[$m.mark] #{?#{e|>=:#{pane_width},80},#[bold]$MT_LOOK[$m.name] ,}#[default],}"
+    elif [[ $LS == full ]]; then M+="#{?$(mt_look_on $m),#[bg=$MT_LOOK[$m.acc] fg=$MT_LOOK[$m.ink] bold] $MT_LOOK[$m.mark] #{?#{e|>=:#{pane_width},80},$MT_LOOK[$m.name] ,}#[default],}"
     else M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc] bold] $MT_LOOK[$m.mark]#[default],}"; fi
   done
 fi
@@ -59,11 +61,11 @@ tmux bind-key -n MouseDown1Control5 run-shell -b "$OPEN '$D/settings.sh' menu ma
 tmux bind-key S run-shell -b "$OPEN ${MT_TEXT_SETTINGS:+'$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 ||} true"
 tmux bind-key G run-shell "'$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control0 display-menu -O -t = -x M -y M -T 'Start in tab' \
-  'Claude Code' c "run-shell \"'$D/llm.sh' start '#{pane_id}' claude\"" \
-  'Codex' x "run-shell \"'$D/llm.sh' start '#{pane_id}' codex\"" \
-  'Perplexity' p "run-shell \"'$D/llm.sh' start '#{pane_id}' perplexity\"" \
-  'Gemini' g "run-shell \"'$D/llm.sh' start '#{pane_id}' gemini\"" \
-  'Shell' s "run-shell \"'$D/llm.sh' start '#{pane_id}' shell\""
+  'Claude Code' c "run-shell \"'$D/llm.sh' start '#{pane_id}' claude || true\"" \
+  'Codex' x "run-shell \"'$D/llm.sh' start '#{pane_id}' codex || true\"" \
+  'Perplexity' p "run-shell \"'$D/llm.sh' start '#{pane_id}' perplexity || true\"" \
+  'Gemini' g "run-shell \"'$D/llm.sh' start '#{pane_id}' gemini || true\"" \
+  'Shell' s "run-shell \"'$D/llm.sh' start '#{pane_id}' shell || true\""
 tmux bind-key -n MouseDown1Control1 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border new '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' add '#{pane_id}' >/dev/null 2>&1 || true\""
 tmux bind-key -n MouseDown1Control2 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border delete '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' close '#{pane_id}' >/dev/null 2>&1 || true\""
 tmux bind-key -n MouseDown1Control3 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border hide '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' view '#{pane_id}' >/dev/null 2>&1 || true\""
@@ -75,9 +77,9 @@ tmux bind-key -n MouseDown1Control7 run-shell -t = "$B '$D/move.sh' D '#{pane_id
 tmux bind-key -n MouseDown1Control8 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename tab ' \"$B /usr/bin/python3 '$D/rename.py' '#{pane_id}'\" >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control9 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename board ' \"$B /usr/bin/python3 '$D/rename.py' board\" >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control4 run-shell -t = "$B '$D/tabs.sh' detach '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true"
-# right click on a tab = hand-over note pop-up (note.py). Sidebar / dashboard / placeholders keep tmux's default right click.
+# right click on a tab = hand-over note pop-up (note.py). Dashboard / placeholders keep tmux's default right click; on the boards bar it renames the board under it.
 tmux bind-key -n MouseDown3Pane if -F -t = '#{||:#{||:#{||:#{==:#{@label},SIDEBAR},#{==:#{@label},NOTE}},#{==:#{@shared},DASHBOARD}},#{!=:#{@slot},}}' \
-  "select-pane -t = ; send-keys -M" \
+  "if -F -t = '#{==:#{@label},SIDEBAR}' \"run-shell -b -t = \\\"'$D/ws.sh' rclick #{mouse_y} '#{client_name}' '#{pane_id}' >/dev/null 2>&1 || true\\\"\" 'select-pane -t = ; send-keys -M'" \
   "select-pane -t = ; run-shell -b -t = \"tmux display-popup -c '#{client_name}' -E -w 70 -h 16 -T ' 📝 Hand-over note · #{@label}#{?#{@name}, · #{@name},} ' \\\"$B /usr/bin/python3 '$D/note.py' '#{pane_id}'\\\" >/dev/null 2>&1 || true\""
 # ---- workspaces: a click in the boards bar switches / closes / adds a board (ws.sh click <row> <col>;
 # over a pane, tmux gives mouse_y / mouse_x relative to that pane);
@@ -130,6 +132,14 @@ command tmux "${Q[@]}"; Q=()   # sent in two calls: tmux refuses one over 16 KB 
 # release on another tab: they swap. Drags on other borders still resize. The dashboard never moves.
 TITLE='#{&&:#{&&:#{==:#{mouse_y},#{e|-:#{pane_top},1}},#{&&:#{!=:#{@label},DASHBOARD},#{!=:#{pane_floating_flag},1}}},#{&&:#{!=:#{@label},SIDEBAR},#{==:#{@slot},}}}'
 tmux bind-key -n MouseDown1Border "select-pane -t = ; set -gu @pdrag"   # grabbing a border starts a fresh drag
+# right click on a name = rename it: a tab's title row, the dashboard's title row and the right end of the status bar (this
+# board), a board in the boards bar (ws.sh rclick). Inside a tab the right click stays the hand-over note.
+# (tmux tells which pane a border click belongs to, not where it was: the line between two columns counts as the tab on its left)
+TROW='#{&&:#{!=:#{pane_floating_flag},1},#{&&:#{==:#{@slot},},#{!=:#{@label},SIDEBAR}}}'
+RTAB="run-shell -b -t = \"tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename tab ' \\\"$B /usr/bin/python3 '$D/rename.py' '#{pane_id}'\\\" >/dev/null 2>&1 || true\""
+RBOARD="run-shell -b \"'$D/ws.sh' rename '#{session_name}' '#{client_name}' >/dev/null 2>&1 || true\""
+tmux bind-key -n MouseDown3Border if -F -t = "$TROW" "if -F -t = '#{==:#{@label},DASHBOARD}' { $RBOARD } { $RTAB }"
+tmux bind-key -n MouseDown3StatusRight if -F '#{==:#{mouse_status_range},mic}' '' "$RBOARD"
 # a drag that STARTED in a pane (text selection, or the app's own) goes on when the pointer crosses a border:
 # @pdrag is set by the first pane-drag event and cleared when the drag ends or a border is grabbed, so such a drag never resizes or moves a tab
 tmux bind-key -n MouseDrag1Border if -F '#{||:#{@drag_src},#{@pdrag}}' '' \

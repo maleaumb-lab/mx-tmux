@@ -49,7 +49,7 @@
     "default": "shell"
   },
   "perplexity": {
-    "effort": "low"
+    "effort": ""
   },
   "llm_look": {
     "enabled": true,

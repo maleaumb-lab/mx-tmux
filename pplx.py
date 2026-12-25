@@ -1,40 +1,37 @@
 #!/usr/bin/python3 -I
-"""Perplexity in a tab, and as a helper for Claude and ChatGPT (Perplexity Agent API: a written answer from a web search).
+"""Perplexity in a tab, and as a helper for Claude and ChatGPT, on your own Perplexity subscription (no API key).
 
   pplx.py                                    chat (what ▷ Perplexity starts); /help lists its commands
-  pplx.py ask [--effort E] [question]        one question (or on stdin): answer, cited sources, cost; exit 1 on failure
-  pplx.py key                                save the API key in the macOS Keychain (typed hidden)
-  pplx.py key status                         is there a key? (never prints it)
+  pplx.py ask [--effort E] [question]        one question (or on stdin): answer, sources, credits; exit 1 on failure
+  pplx.py status                             is Perplexity's app installed and signed in?
 
-Effort = Perplexity's own levels, cheapest first: fast, low, medium, high, xhigh, ultra (setting perplexity.effort).
-Key: $PERPLEXITY_API_KEY, else the Keychain item "multitasktmux-perplexity". It is sent to api.perplexity.ai only.
-Perplexity bills each question to the API account; the cost it reports is shown under every answer.
+Questions go through Perplexity's own command-line app (`perplexity computer exec`), signed in with your account. Its
+sessions run in Perplexity's cloud: this Mac is never connected, so they see no files here and run nothing here.
+They count against the plan's Computer usage and credits; what Perplexity reports is shown under every answer.
 """
-import getpass
 import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import termios
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-EFFORTS = ("fast", "low", "medium", "high", "xhigh", "ultra")
-API = "https://api.perplexity.ai/v1/agent"
-KEY_PAGE = "https://console.perplexity.ai/project/keys"
-KEYCHAIN = os.environ.get("MT_PPLX_KEYCHAIN") or "multitasktmux-perplexity"
+EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,20}")      # the names are Perplexity's: `/effort` lists them
+INSTALLER = "https://releases.perplexity.ai/install.sh"
+USAGE_PAGE = "https://www.perplexity.ai/account/usage"
 G, T, B, R, N = "\x1b[38;5;245m", "\x1b[38;5;44m", "\x1b[1m", "\x1b[38;5;203m", "\x1b[0m"
 LOGO = "\x1b[38;2;38;92;102m"      # quiet turquoise, behind the text like the logo of ChatGPT's start screen
 HELP = """  /new             forget this conversation, start another
-  /effort LEVEL    fast, low, medium, high, xhigh, ultra (higher = deeper, slower, dearer)
-  /key             save another API key
+  /effort [LEVEL]  how hard it thinks (higher = slower, more credits); without a level: the list
+  /usage           what is left of your plan
+  /login           sign in again
   /quit            back to the shell (Ctrl-D too); Ctrl-C stops an answer"""
 
 
@@ -47,162 +44,212 @@ def clean(text):
     return "".join(c for c in str(text) if c in "\n\t" or unicodedata.category(c)[0] != "C")
 
 
-def api_url():
-    url = os.environ.get("MT_PPLX_URL")
-    if not url:
-        return API
-    if urllib.parse.urlsplit(url).hostname not in ("127.0.0.1", "localhost"):   # tests only: the key goes nowhere else
-        raise Failed("MT_PPLX_URL may only point at localhost")
-    return url
+# ---- Perplexity's own app
+def cli():
+    """Its full path, or ''. MT_PPLX_BIN: another copy (tests)."""
+    for path in (os.environ.get("MT_PPLX_BIN"), None if os.environ.get("MT_PPLX_BIN") else os.path.expanduser("~/.local/bin/perplexity")):
+        if path and os.access(path, os.X_OK):
+            return path
+    return "" if os.environ.get("MT_PPLX_BIN") else shutil.which("perplexity") or ""
 
 
-# ---- key
-def get_key():
-    key = (os.environ.get("PERPLEXITY_API_KEY") or "").strip()
-    if key:
-        return key
-    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN, "-w"], capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ""
+def account():
+    """-> (signed in?, may use it?, plan). Raises Failed when Perplexity cannot tell."""
+    try:
+        r = subprocess.run([cli(), "--json", "account", "status"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+        a = json.loads(r.stdout)
+        caps = a.get("capabilities") or {}
+        allowed = (caps.get("computer") or {}).get("allowed")
+        plan = caps.get("plan")
+        return bool(a.get("signed_in")), allowed is not False, clean(plan) if isinstance(plan, str) else ""
+    except subprocess.TimeoutExpired:
+        raise Failed("Perplexity did not answer; try again in a minute")
+    except (OSError, ValueError, AttributeError):
+        raise Failed("Perplexity's app did not say whether you are signed in; run `perplexity doctor` in a terminal")
 
 
-def save_key():
-    print(f"  Create a key at {KEY_PAGE} (the API is billed per use).")
-    key = getpass.getpass("  Paste it here (it stays hidden), then Enter: ").strip()
-    if not key:
-        return False
-    if not re.fullmatch(r"[A-Za-z0-9_\-]{16,200}", key):
-        print(f"  {R}That does not look like an API key; nothing saved.{N}")
-        return False
-    # on stdin, not as an argument: arguments are visible to every program on the Mac
-    cmd = f'add-generic-password -U -a "{getpass.getuser()}" -s "{KEYCHAIN}" -w "{key}"\n'
-    subprocess.run(["/usr/bin/security", "-i"], input=cmd, capture_output=True, text=True)
-    r = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN, "-w"], capture_output=True, text=True)
-    if r.stdout.strip() != key:
-        print(f"  {R}The Keychain did not accept the key.{N}")
-        return False
-    print("  Saved in the Keychain.")
-    return True
+def install():
+    print(f"  This uses {B}your Perplexity subscription{N} (Pro, Max or Enterprise), no API key.")
+    print("  It needs Perplexity's own command-line app: about 80 MB, in ~/.local. Nothing starts in the background.\n")
+    input(f"  {B}Enter{N} = install it now   ·   Ctrl-C = not now ")
+    with tempfile.TemporaryDirectory() as d:
+        script = os.path.join(d, "install.sh")
+        if subprocess.run(["/usr/bin/curl", "--proto", "=https", "-fsSL", "--max-time", "60", INSTALLER, "-o", script]).returncode:
+            raise Failed("the installer could not be downloaded")
+        if subprocess.run(["/bin/sh", script, "--no-modify-path"]).returncode or not cli():
+            raise Failed("the installation did not finish")
+
+
+def login():
+    print("\n  Sign in in the browser window that opens. Only your account: this Mac is not connected to it.\n")
+    # --account-only: without it Perplexity could also run commands on this Mac
+    if subprocess.run([cli(), "login", "--account-only"]).returncode:
+        raise Failed("the sign-in did not finish")
+
+
+def set_up():
+    """Installed, signed in and allowed -> the plan's name. Asks the user where needed."""
+    if not cli():
+        install()
+    signed, allowed, plan = account()
+    if not signed:
+        login()
+        signed, allowed, plan = account()
+    if not signed:
+        raise Failed("you are not signed in")
+    if not allowed:
+        raise Failed(why(6))
+    return plan
+
+
+def why(code, said=""):
+    return {3: "you are not signed in to Perplexity. Click ▷ Perplexity in a tab, or type /login there",
+            4: "Perplexity no longer accepts this sign-in. Click ▷ Perplexity in a tab, or type /login there",
+            6: "this Perplexity account may not use the command-line app: it needs Pro, Max or Enterprise",
+            7: "Perplexity is busy or not reachable; try again in a few minutes",
+            8: "Perplexity's app is too old: run `perplexity update` in a terminal",
+            9: f"your plan's usage or credits are used up: {USAGE_PAGE}"}.get(code) or said or f"Perplexity stopped (code {code})"
 
 
 def default_effort():
     r = subprocess.run([os.path.join(HERE, "settings.sh"), "get", "perplexity.effort"], capture_output=True, text=True)
-    return r.stdout.strip() if r.stdout.strip() in EFFORTS else "low"
+    return r.stdout.strip() if EFFORT.fullmatch(r.stdout.strip()) else ""      # "" = the account's own default
 
 
 # ---- one question
-def explain(err):
-    try:
-        said = json.loads(err.read(20000)).get("error") or {}
-        said = said.get("message", "") if isinstance(said, dict) else str(said)
-    except (ValueError, AttributeError, OSError):
-        said = ""
-    said = clean(said)[:300]
-    if err.code in (401, 403):
-        return f"Perplexity rejected the API key ({err.code}). Save another one: /key in the tab, or `pplx.py key`"
-    if err.code == 402:
-        return "the Perplexity API account has no credit left"
-    if err.code == 429:
-        return f"too many requests or no credit left (429). {said}".strip()
-    return f"Perplexity answered {err.code}. {said}".strip()
+def one_line(text, most=200):
+    return " ".join(clean(text or "").split())[:most]
 
 
-def events(resp):
-    """Server-sent events: the JSON of every data block."""
-    data = []
-    for raw in resp:
-        line = raw.decode("utf-8", "replace").rstrip("\r\n")
-        if line.startswith("data:"):
-            data.append(line[5:].lstrip())
-        elif not line and data:
-            text, data = "\n".join(data), []
-            if text == "[DONE]":
-                return
-            try:
-                ev = json.loads(text)
-            except ValueError:
-                continue
-            if isinstance(ev, dict):
-                yield ev
+def wanted(ev):
+    """What the session asks for, in words."""
+    out = [one_line(ev.get("title"))]
+    for q in ev.get("questions") or []:
+        choices = " / ".join(one_line(o.get("label"), 60) for o in q.get("options") or [])
+        out.append(one_line(q.get("prompt"), 400) + (f" ({choices})" if choices else ""))
+    return "\n".join(dict.fromkeys(x for x in out if x))
 
 
-def ask(question, effort, key, previous=None, on_text=None, on_search=None):
-    """-> {text, sources: [(id, title, url)], cost, id}. Raises Failed. Nothing is retried: every request is billed."""
-    body = {"effort": effort, "input": question, "stream": True}
+def ask(question, effort, previous=None, on_text=None, on_step=None):
+    """-> {text, sources, files, credits, total, id, url, asks}. Raises Failed. Nothing is retried: every session counts."""
+    exe = cli()
+    if not exe:
+        raise Failed("Perplexity is not set up yet: click ▷ Perplexity in a tab")
+    # cloud: nothing runs on this Mac. deny: what would need the owner's approval is declined, never granted from here
+    cmd = [exe, "computer", "exec", "--json", "--usage", "--on-interaction", "deny", "--no-save-assets"]
     if previous:
-        body["previous_response_id"] = previous
-    req = urllib.request.Request(api_url(), data=json.dumps(body).encode(), headers={
-        "Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "text/event-stream",
-        "User-Agent": "MultitaskTmux"})
-    parts, found, done = [], {}, None
+        cmd.append("--resume=" + previous)
+    else:
+        cmd += ["--device", "cloud", "--no-project"] + (["--effort", effort] if effort else [])
+    out = {"id": previous, "url": "", "credits": None, "total": None, "asks": "", "sources": [], "files": []}
+    texts, shown, ended, error, waiting = {}, {}, "", None, ""
 
-    def collect(item):
-        if not isinstance(item, dict) or item.get("type") != "search_results":
+    def show(key, text, final):
+        """Prints what is new. An answer that was rewritten is printed again, once, when it is final."""
+        before = shown.get(key)
+        if before is None:
+            bit = ("\n\n" if any(shown.values()) else "") + text
+        elif text.startswith(before):
+            bit = text[len(before):]
+        elif final:
+            bit = "\n\n" + text
+        else:
             return
-        for r in item.get("results") or []:
-            if isinstance(r, dict) and r.get("url"):
-                url = "".join(clean(r["url"]).split())
-                found.setdefault(str(r.get("id")), (" ".join(clean(r.get("title") or url).split())[:100], url))
+        shown[key] = text
+        if on_text and bit:
+            on_text(bit)
 
-    try:
-        with urllib.request.urlopen(req, timeout=600) as resp:
-            for ev in events(resp):
-                kind = ev.get("type")
-                if kind == "response.output_text.delta":
-                    bit = clean(ev.get("delta") or "")
-                    parts.append(bit)
-                    if on_text:
-                        on_text(bit)
-                elif kind == "response.output_item.done":
-                    item = ev.get("item") or {}
-                    collect(item)
-                    if on_search and item.get("type") == "search_results" and item.get("queries"):
-                        on_search([" ".join(clean(q).split()) for q in item["queries"]])
-                elif kind in ("response.completed", "response.incomplete"):
-                    done = ev.get("response") or {}
-                    break
-                elif kind in ("response.failed", "error"):
-                    e = (ev.get("response") or {}).get("error") or ev.get("error") or ev
-                    raise Failed("Perplexity could not answer: " + clean(e.get("message") if isinstance(e, dict) else e)[:300])
-    except urllib.error.HTTPError as e:
-        raise Failed(explain(e))
-    except (urllib.error.URLError, OSError) as e:
-        raise Failed(f"Perplexity is not reachable: {getattr(e, 'reason', e)}")
-    if done is None:
-        raise Failed("the connection ended before the answer was complete")
-    texts = []
-    for item in done.get("output") or []:
-        collect(item)
-        if isinstance(item, dict) and item.get("type") == "message":
-            texts += [c.get("text") or "" for c in item.get("content") or [] if c.get("type") == "output_text"]
-    text = clean("".join(texts)).strip() or "".join(parts).strip()
-    if not text:
-        raise Failed("Perplexity returned an empty answer")
-    if not parts and on_text:
-        on_text(text)
-    cited = []
-    for group in re.findall(r"\[((?:web:)?\d+(?:\s*,\s*(?:web:)?\d+)*)\]", text):
-        for n in re.findall(r"\d+", group):
-            if n in found and n not in cited:
-                cited.append(n)
-    # an answer that links its sources in the text cites none by number: then the first results are listed
-    label = "Sources" if cited else "Search results"
-    ids = cited or [n for n in found if found[n][1] not in text][:5]
-    cost = ((done.get("usage") or {}).get("cost") or {}).get("total_cost")
-    return {"text": text, "label": label, "sources": [(n, *found[n]) for n in ids], "id": done.get("id"),
-            "cost": cost if isinstance(cost, (int, float)) else None, "cut": done.get("status") == "incomplete"}
+    with tempfile.TemporaryFile("w+", errors="replace") as notes:
+        try:
+            proc = subprocess.Popen(cmd + ["-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=notes, text=True, errors="replace",
+                                    cwd=tempfile.gettempdir())
+        except OSError as e:
+            raise Failed(f"Perplexity's app does not start: {e.strerror}")
+        try:
+            try:
+                proc.stdin.write(question)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            for line in proc.stdout:
+                try:
+                    ev = json.loads(line)
+                    kind, item = ev.get("type"), ev.get("item") or {}
+                except (ValueError, AttributeError):
+                    continue
+                if kind == "session.started":
+                    out["id"], out["url"] = ev.get("thread_id") or previous, one_line(ev.get("web_url"), 500)
+                elif kind in ("item.started", "item.updated", "item.completed"):
+                    what, key, final = item.get("kind"), item.get("id"), kind == "item.completed"
+                    if what == "answer_markdown":
+                        texts[key] = clean(item.get("markdown") or "")
+                        show(key, texts[key], final)
+                    elif what == "sources" and final:
+                        out["sources"] += [(str(s.get("number")), one_line(s.get("title") or s.get("host"), 100), "".join(clean(s["url"]).split()))
+                                           for s in item.get("sources") or [] if s.get("url")]
+                    elif what == "step" and kind == "item.started" and on_step and item.get("title"):
+                        on_step(one_line(item["title"]))
+                    elif what == "artifact" and final:
+                        out["files"].append(one_line(item.get("title") or item.get("label"), 100))
+                elif kind == "interaction.requested":
+                    waiting = wanted(ev)
+                elif kind == "interaction.resolved":
+                    waiting = ""
+                elif kind == "turn.awaiting_reply":
+                    waiting = waiting or "see the question above"
+                elif kind == "turn.usage":
+                    out["credits"], out["total"] = ev.get("turn_credits"), ev.get("credits")
+                elif kind in ("turn.completed", "turn.failed", "turn.cancelled"):
+                    ended, error = kind, ev.get("error") or error
+                elif kind == "error":
+                    error = {"code": ev.get("code"), "message": ev.get("error")}
+            rc = proc.wait()
+        finally:
+            if proc.poll() is None:      # stopped by the user or the board: Ctrl-C reached the app too; it stops the session, then ends
+                try:
+                    proc.wait(6 if sys.exc_info()[0] is KeyboardInterrupt else 0.2)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                    proc.terminate()
+                    try:
+                        proc.wait(6)
+                    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                        proc.kill()
+        notes.seek(0)
+        said = [one_line(x, 300) for x in notes.read().splitlines() if x.strip()]
+    out["text"] = "\n\n".join(t.strip() for t in texts.values() if t.strip())
+    where = f"\n{out['url']}" if out["url"] else ""
+    if rc == 5 and (waiting or out["text"]):
+        out["asks"] = waiting or "see the question above"
+        return out
+    if rc or ended != "turn.completed":
+        message = one_line((error or {}).get("message"), 300) if isinstance(error, dict) else ""
+        if not rc:
+            message = message or "the connection ended before the answer was complete"
+        raise Failed(why(rc, message or (said[-1] if said else "")) + where)
+    if not out["text"] and not out["files"]:
+        raise Failed("Perplexity returned an empty answer" + where)
+    return out
 
 
-def footer(a, effort, total=None):
+def number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def footer(a):
     out = []
-    if a["cut"]:
-        out.append("[Perplexity stopped before the end of this answer]")
+    if a["files"]:
+        out += ["Made by Perplexity (open the session to get them):"] + ["  " + f for f in a["files"]]
     if a["sources"]:
-        out.append(a["label"] + ":")
-        out += [f"[{n}] {title}\n    {url}" for n, title, url in a["sources"]]
-    money = f"${a['cost']:.4f}" if a["cost"] is not None else "cost not reported"
-    if total is not None and a["cost"] is not None and total > a["cost"]:
-        money += f" (this tab ${total:.4f})"
-    return out, f"Perplexity · effort {effort} · {money}"
+        cited = set(re.findall(r"\d+", " ".join(re.findall(r"\[((?:web:)?\d+(?:\s*,\s*(?:web:)?\d+)*)\]", a["text"]))))
+        used = [s for s in a["sources"] if s[0] in cited] or a["sources"][:8]
+        out.append("Sources:")
+        out += [f"[{n}] {title}\n    {url}" for n, title, url in dict.fromkeys(used)]
+    if a["url"]:
+        out.append("Session: " + a["url"])
+    use = f"{a['credits']:g} credits" if number(a["credits"]) else "usage not reported"
+    if number(a["credits"]) and number(a["total"]) and a["total"] > a["credits"]:
+        use += f" ({a['total']:g} in this conversation)"
+    return out, "Perplexity subscription · " + use
 
 
 def cmd_ask(argv):
@@ -217,19 +264,18 @@ def cmd_ask(argv):
         else:
             words.append(a)
     effort = effort or default_effort()
-    if effort not in EFFORTS:
-        raise Failed("--effort is one of " + ", ".join(EFFORTS))
+    if effort and not EFFORT.fullmatch(effort):
+        raise Failed("--effort is one word, a level of `perplexity computer models --efforts`")
     question = " ".join(words).strip()
     if question in ("", "-"):
         question = sys.stdin.read().strip()
     if not question:
         raise Failed("empty question")
-    key = get_key()
-    if not key:
-        raise Failed("no Perplexity API key yet. Click ▷ Perplexity in a tab, or run `pplx.py key` in a terminal")
-    a = ask(question, effort, key)
-    lines, money = footer(a, effort)
-    print("\n".join([a["text"], ""] + lines + ["", money]))
+    a = ask(question, effort)
+    lines, use = footer(a)
+    print("\n".join([a["text"], ""] + lines + ["", use]))
+    if a["asks"]:
+        raise Failed("no full answer: it asks something first: " + a["asks"])
 
 
 # ---- the chat tab
@@ -257,14 +303,14 @@ class Board:
         except Exception:      # an update in progress must not cost the user an answer
             pass
 
-    def cost(self, total):
+    def credits(self, total):
         if not self.pane:
             return
         try:
             import mt_state
             path = mt_state.state_path(self.pane) + ".status.json"
             with open(path + ".tmp", "w") as f:
-                json.dump({"cost_usd": round(total, 6)}, f)
+                json.dump({"credits": round(total, 2)}, f)
             os.replace(path + ".tmp", path)
         except Exception:
             pass
@@ -286,7 +332,7 @@ def more_typed():
 
 
 def read_question():
-    """One question. Pasted lines arrive together and stay one question (each request is billed)."""
+    """One question. Pasted lines arrive together and stay one question (each one uses the plan)."""
     lines = [input("\x01" + T + B + "\x02◈ \x01" + N + "\x02")]
     while more_typed():
         try:
@@ -320,20 +366,18 @@ def chat():
         pass
     signal.signal(signal.SIGINT, signal.default_int_handler)
     board, effort, previous, total = Board(), default_effort(), None, 0.0
-    print(f"\n {T}{B}◈ Perplexity{N}  answers from the web, with sources  {G}effort {effort} · /help{N}\n")
+    print(f"\n {T}{B}◈ Perplexity{N}  answers from the web, with sources  {G}/help{N}\n")
     print("\x1b[?7l" + logo() + "\x1b[?7h")      # no line wrap: a tab that is just being resized must not break it
     board.state("ready")
-    key = get_key()
-    while not key:
-        print("  No API key saved yet. A Perplexity Pro subscription is not one: the API has its own.")
-        try:
-            if not save_key():
-                print("  Click ▷ Perplexity again when you have it.\n")
-                return
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return
-        key = get_key()
+    try:
+        plan = set_up()
+    except Failed as e:
+        print(f"\n  {R}{e}{N}\n  Click ▷ Perplexity to try again.\n")
+        return
+    except (EOFError, KeyboardInterrupt):
+        print("\n")
+        return
+    print(f"  {G}Your {plan + ' ' if plan else ''}subscription · questions run in Perplexity's cloud, not on this Mac{N}\n")
     while True:
         try:
             q = read_question()
@@ -353,13 +397,19 @@ def chat():
             if word == "/new":
                 previous = None
                 print(f"  {G}New conversation.{N}")
-            elif word == "/effort" and arg in EFFORTS:
-                effort = arg
-                print(f"  {G}Effort {effort}.{N}")
-            elif word == "/key":
+            elif word == "/effort" and EFFORT.fullmatch(arg):
+                effort, previous = arg, None      # a session keeps the effort it started with
+                print(f"  {G}Effort {effort}, from a new conversation on.{N}")
+            elif word in ("/effort", "/usage"):
+                r = subprocess.run([cli(), "computer"] + (["usage"] if word == "/usage" else ["models", "--efforts"]), capture_output=True,
+                                   text=True, stdin=subprocess.DEVNULL)
+                print(clean(r.stdout if r.returncode == 0 else "  " + why(r.returncode, one_line(r.stderr))).rstrip() + "\n")
+            elif word == "/login":
                 try:
-                    key = get_key() if save_key() else key
-                except (EOFError, KeyboardInterrupt):
+                    login()
+                except Failed as e:
+                    print(f"  {R}{e}{N}")
+                except KeyboardInterrupt:
                     print()
             else:
                 print(HELP)
@@ -375,10 +425,10 @@ def chat():
                 print()
             print(bit, end="", flush=True)
 
-        def on_search(queries):
-            print(("\n" if begun else "") + f"  {G}· {' · '.join(queries)[:200]}{N}", flush=True)
+        def on_step(title):
+            print(("\n" if begun else "") + f"  {G}· {title}{N}", flush=True)
         try:
-            a = ask(q, effort, key, previous, on_text, on_search)
+            a = ask(q, effort, previous, on_text, on_step)
         except KeyboardInterrupt:
             print(f"\n  {G}Stopped.{N}\n")
             board.state("ready")
@@ -387,10 +437,15 @@ def chat():
             print(f"\n  {R}{e}{N}\n")
             board.state("input", "question", "question", str(e))
             continue
-        previous, total = a["id"] or previous, total + (a["cost"] or 0)
-        lines, money = footer(a, effort, total)
-        print("\n" + ("\n" + G + "\n".join(lines) + N + "\n" if lines else "") + f"\n{G}{money}{N}\n")
-        board.cost(total)
+        previous = a["id"] or previous
+        total += a["credits"] if number(a["credits"]) else 0
+        lines, use = footer(a)
+        print("\n" + ("\n" + G + "\n".join(lines) + N + "\n" if lines else "") + f"\n{G}{use}{N}\n")
+        board.credits(total)
+        if a["asks"]:
+            print(f"  {B}Perplexity asks:{N} {a['asks']}\n  {G}Type your answer, or finish it on the session's page.{N}\n")
+            board.state("input", "question", "question", one_line(a["asks"]))
+            continue
         try:
             import mt_last
             summary = mt_last.last_line(a["text"])
@@ -401,15 +456,20 @@ def chat():
 
 def main():
     argv = sys.argv[1:]
+    for sig in (signal.SIGTERM, signal.SIGHUP):      # a stopped helper or a closed tab must stop its session too (ask's finally)
+        signal.signal(sig, lambda n, _: sys.exit(128 + n))
     try:
         if not argv or argv == ["chat"]:
             chat()
         elif argv[0] == "ask":
             cmd_ask(argv[1:])
-        elif argv == ["key"]:
-            sys.exit(0 if save_key() else 1)
-        elif argv == ["key", "status"]:
-            print("a Perplexity API key is available" if get_key() else "no Perplexity API key")
+        elif argv == ["status"]:
+            if not cli():
+                raise Failed("Perplexity's app is not installed: click ▷ Perplexity in a tab")
+            signed, allowed, plan = account()
+            if not signed or not allowed:
+                raise Failed(why(3 if not signed else 6))
+            print("signed in to Perplexity" + (f" ({plan})" if plan else ""))
         else:
             print(__doc__)
             sys.exit(2)

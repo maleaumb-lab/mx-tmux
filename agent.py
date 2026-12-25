@@ -9,7 +9,7 @@
       --bg             return at once; the answer is typed into the tab that started the helper
                        as soon as that tab is idle (use this from a Codex tab)
       --notify         macOS notification when the helper ends
-      --effort LEVEL   Perplexity only: fast | low | medium | high | xhigh | ultra (default: setting perplexity.effort)
+      --effort LEVEL   Perplexity only: a level of `perplexity computer models --efforts` (default: setting perplexity.effort, else the account's)
       --timeout MIN    stop the helper after MIN minutes (default 60)
   agent.py wait <id>      block until the helper ends, print its answer
   agent.py result <id>    print the answer (or the current status)
@@ -25,6 +25,7 @@ and runs nothing, so --dir and --mode change nothing for it. Everything is kept 
 """
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -34,7 +35,7 @@ import uuid
 HERE = os.path.dirname(os.path.realpath(__file__))
 SELF = os.path.join(HERE, "agent.py")
 NAMES = {"claude": "Claude", "codex": "ChatGPT", "perplexity": "Perplexity"}
-EFFORTS = ("fast", "low", "medium", "high", "xhigh", "ultra")
+EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,20}")
 MAX_DEPTH = 3
 PASTE_MAX = 6000
 
@@ -134,8 +135,8 @@ def cmd_run(argv):
         sys.exit("agent: empty brief")
     if opt["mode"] not in ("auto", "read", "full"):
         sys.exit("agent: --mode is auto, read or full")
-    if opt["effort"] and (llm != "perplexity" or opt["effort"] not in EFFORTS):
-        sys.exit("agent: --effort is for perplexity: " + ", ".join(EFFORTS))
+    if opt["effort"] and (llm != "perplexity" or not EFFORT.fullmatch(opt["effort"])):
+        sys.exit("agent: --effort is for perplexity, one word: a level of `perplexity computer models --efforts`")
     try:
         opt["timeout"] = max(1, int(opt["timeout"]))
     except ValueError:

@@ -49,6 +49,7 @@ typeset -gA MT_LOOK=(
 # plain marks above: these characters would show as empty boxes. MT_LOGOS=0|1 decides instead of the font file (tests).
 if [[ ${MT_LOGOS:-auto} == 1 || ( ${MT_LOGOS:-auto} == auto && -f $HOME/Library/Fonts/MXTmuxLogos.ttf ) ]]; then
   MT_LOOK[claude.mark]=$'\U1CE1A\U1CE1B' MT_LOOK[codex.mark]=$'\U1CE1C\U1CE1D' MT_LOOK[gemini.mark]=$'\U1CE1E\U1CE1F' MT_LOOK[perplexity.mark]=$'\U1CE20\U1CE21'
+  MT_LOOK[gemini.acc]='#5b8cff' MT_LOOK[logos]=1   # logos stand on the bar without a box (style.sh); this blue reads on a dark bar
 fi
 # Which model runs in a tab, one rule for the title bar, the tab colours, the dashboard and the boards bar:
 #   tagged (@llm = claude | codex | perplexity | gemini, set by ▷ and by the hooks): yes while ▷ owns the tab (@llm_run) or anything but a shell
@@ -56,13 +57,13 @@ fi
 # mt_llm <@llm> <pane_current_command> <@llm_run> : REPLY = claude | codex | perplexity | gemini | ""
 mt_llm() {
   REPLY=$1
-  if [[ $1 != (claude|codex|perplexity|gemini) ]]; then case $2 in claude|[0-9]*.[0-9]*) REPLY=claude ;; codex) REPLY=codex ;; gemini) REPLY=gemini ;; *) REPLY="" ;; esac
+  if [[ $1 != (claude|codex|perplexity|gemini) ]]; then case $2 in claude|[0-9]*.[0-9]*) REPLY=claude ;; codex) REPLY=codex ;; gemini|agy) REPLY=gemini ;; *) REPLY="" ;; esac
   elif [[ -z $3 && $2 == (zsh|bash|sh|fish) ]]; then REPLY=""; fi
 }
 mt_look_on() {  # mt_look_on claude|codex|perplexity|gemini : the same rule as a tmux format (title bar)
   local byname='#{==:#{pane_current_command},codex}'
   [[ $1 == claude ]] && byname='#{m/r:^(claude|[0-9]+[.][0-9]+.*)$,#{pane_current_command}}'
-  [[ $1 == gemini ]] && byname='#{==:#{pane_current_command},gemini}'
+  [[ $1 == gemini ]] && byname='#{m/r:^(gemini|agy)$,#{pane_current_command}}'
   [[ $1 == perplexity ]] && byname=0   # a Python program: only its tag tells
   print -r -- "#{&&:#{==:#{@shared},},#{?#{m/r:^(claude|codex|perplexity|gemini)\$,#{@llm}},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}},$byname}}"
 }

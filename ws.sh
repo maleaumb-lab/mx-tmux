@@ -267,6 +267,15 @@ click() {  # rows come from mt_rows (the same map the bar draws from); buttons o
   esac
 }
 
+rclick() {  # rclick <row> [client] [pane] : right click in the boards bar = rename the board on that row (any of its rows)
+  local y=$1 c=$2 p=$3 h row s
+  resnap; mt_model
+  h=$(tmux display -p -t "$p" '#{pane_height}' 2>/dev/null); [[ $h == <-> ]] || h=200
+  mt_rows $h
+  row=${ROWS[y+1]}; s=${row#*|}
+  [[ ${row%%|*} == (name|status|act|git) && -n $s ]] && rename "$s" "$c"
+}
+
 list() {
   mt_model; local i=0 s
   for s in $BOARDS; do
@@ -407,6 +416,7 @@ case $1 in
   close) close "$2" "$3" ;;
   kill) kill_board "$2" "$3" ;;
   click) click "$2" "$3" "$4" "$5" ;;
+  rclick) rclick "$2" "$3" "$4" ;;
   dash-click) dash_click "$2" "$3" "$4" "$5" ;;
   move) move "$2" "$3" ;;
   rename) rename "$2" "$3" ;;

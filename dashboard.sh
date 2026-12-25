@@ -99,7 +99,7 @@ while true; do
     if [[ $ses == board* ]]; then
       [[ $pst == working ]] && anyw=1
       if [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]]; then   # totals over every board: Claude tabs, ChatGPT tabs, tabs at work
-        case $llm in claude) ((tc++)) ;; codex) ((tx++)) ;; perplexity) ((tp++)) ;; gemini) ((tg++)) ;; *) case $cmd in claude|[0-9]*.[0-9]*) ((tc++)) ;; codex) ((tx++)) ;; gemini) ((tg++)) ;; esac ;; esac
+        case $llm in claude) ((tc++)) ;; codex) ((tx++)) ;; perplexity) ((tp++)) ;; gemini) ((tg++)) ;; *) case $cmd in claude|[0-9]*.[0-9]*) ((tc++)) ;; codex) ((tx++)) ;; gemini|agy) ((tg++)) ;; esac ;; esac
         [[ $pst == working ]] && ((tw++))
       fi
       (( sact > lastact )) && lastact=$sact
@@ -114,7 +114,7 @@ while true; do
       case $cmd in
         claude|[0-9]*.[0-9]*) llm=claude ;;
         codex) llm=codex ;;
-        gemini) llm=gemini ;;
+        gemini|agy) llm=gemini ;;
         *) llm="" ;;
       esac
     fi
@@ -125,9 +125,9 @@ while true; do
       local_context="ctx $local_context"
       case $llm in
         codex) provider=Codex; pcol=$PCX; codex_status+=("$f.status.json") ;;
-        perplexity) provider=Perplexity; pcol=$PCP   # billed per question: what this tab has cost, instead of the context
-          local_context=$(jq -r '.cost_usd | select(type == "number")' "$f.status.json" 2>/dev/null)
-          [[ -n $local_context ]] && printf -v local_context '$%.4f' $local_context ;;
+        perplexity) provider=Perplexity; pcol=$PCP   # what this tab used of the plan, instead of the context
+          local_context=$(jq -r '.credits | select(type == "number")' "$f.status.json" 2>/dev/null)
+          [[ -n $local_context ]] && local_context+=" cr" ;;
         gemini) provider=Gemini; pcol=$PCG; local_context="" ;;   # no hooks: the board knows it runs, not what it does
         *) provider=Claude; pcol=$PCL ;;
       esac
