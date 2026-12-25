@@ -11,6 +11,7 @@ MT_APP="$APP" MT_NO_DOCK=1 "$R/icon.sh" "$("$R/settings.sh" get app.icon)"   # d
 ln -sf "$HOME/.config/tmux-board/board.sh" /opt/homebrew/bin/board
 ln -sf "$HOME/.config/tmux-board/crmdash.sh" /opt/homebrew/bin/crmdash
 mkdir -p "$R/state"
+mkdir -p "$HOME/Library/Fonts" && cp "$R/app/logos/MXTmuxLogos.ttf" "$HOME/Library/Fonts/"   # the logos in the title bars (mt.zsh)
 # Desktop alias
 [[ -e "$HOME/Desktop/MultitaskTmux" ]] || osascript -e "tell application \"Finder\" to make alias file to (POSIX file \"$APP\") at desktop" -e 'tell application "Finder" to set name of result to "MultitaskTmux"' >/dev/null
 # Dock (once)

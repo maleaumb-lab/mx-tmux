@@ -7,6 +7,7 @@ export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 # respawn-pane or kill-server lands on the real boards. With $TMUX set, a lost folder is only an error.
 # MT_TEST_BASE=<folder> puts the test folders somewhere else than /tmp (several checkouts testing at once).
 t_env() {
+  export MT_LOGOS=${MT_LOGOS:-0}   # the plain marks, whether or not this Mac has the logo font
   unset TMUX TMUX_PANE BOARD
   mkdir -p ${MT_TEST_BASE:-/tmp}
   export TMUX_TMPDIR=$(mktemp -d ${MT_TEST_BASE:-/tmp}/mt-test.XXXXXX)

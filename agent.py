@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
-"""Hand a task to the other model (Claude Code <-> ChatGPT/Codex) and bring its answer back.
+"""Hand a task to another model (Claude Code, ChatGPT/Codex, Perplexity) and bring its answer back.
 
-  agent.py run <claude|codex> [options] [brief]   brief as argument, or on stdin
+  agent.py run <claude|codex|perplexity> [options] [brief]   brief as argument, or on stdin
       --dir DIR        folder the helper works in (default: current folder)
       --name TEXT      short label shown on the dashboard
       --mode MODE      auto (default: acts alone, each risky action goes through the model's own
@@ -9,6 +9,7 @@
       --bg             return at once; the answer is typed into the tab that started the helper
                        as soon as that tab is idle (use this from a Codex tab)
       --notify         macOS notification when the helper ends
+      --effort LEVEL   Perplexity only: fast | low | medium | high | xhigh | ultra (default: setting perplexity.effort)
       --timeout MIN    stop the helper after MIN minutes (default 60)
   agent.py wait <id>      block until the helper ends, print its answer
   agent.py result <id>    print the answer (or the current status)
@@ -19,7 +20,8 @@
 Without --bg, `run` blocks and prints the answer: Claude Code runs it as a background command and is
 woken up with the answer when it exits. Each helper runs in its own detached tmux session
 `agent-<id>` (watch it: tmux attach -t agent-<id>), outside the caller's sandbox, and never touches
-the caller's tab state. Everything is kept in state/agents/<id>/ (brief.md, result.md, log, meta.json).
+the caller's tab state. Perplexity answers a question from the web (pplx.py): it gets the brief as written, sees no files
+and runs nothing, so --dir and --mode change nothing for it. Everything is kept in state/agents/<id>/ (brief.md, result.md, log, meta.json).
 """
 import json
 import os
@@ -31,7 +33,8 @@ import uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SELF = os.path.join(HERE, "agent.py")
-NAMES = {"claude": "Claude", "codex": "ChatGPT"}
+NAMES = {"claude": "Claude", "codex": "ChatGPT", "perplexity": "Perplexity"}
+EFFORTS = ("fast", "low", "medium", "high", "xhigh", "ultra")
 MAX_DEPTH = 3
 PASTE_MAX = 6000
 
@@ -83,6 +86,8 @@ def alive(meta):
 
 
 def wrap(meta, brief):
+    if meta["llm"] == "perplexity":            # a search question: the rules for a working agent would only mislead it
+        return brief + "\n"
     who = NAMES.get(meta.get("parent_llm"), "another agent")
     where = f" (tab {meta['parent_label']})" if meta.get("parent_label") else ""
     other = "codex" if meta["llm"] == "claude" else "claude"
@@ -107,13 +112,13 @@ Brief:
 
 def cmd_run(argv):
     if not argv or argv[0] not in NAMES:
-        sys.exit("usage: agent.py run <claude|codex> [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
+        sys.exit("usage: agent.py run <claude|codex|perplexity> [--effort LEVEL] [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
     llm, argv = argv[0], argv[1:]
-    opt = {"dir": os.getcwd(), "name": "", "mode": "auto", "bg": False, "notify": False, "timeout": 60}
+    opt = {"dir": os.getcwd(), "name": "", "mode": "auto", "bg": False, "notify": False, "timeout": 60, "effort": ""}
     words = []
     while argv:
         a = argv.pop(0)
-        if a in ("--dir", "--name", "--mode", "--timeout") and argv:
+        if a in ("--dir", "--name", "--mode", "--timeout", "--effort") and argv:
             opt[a[2:]] = argv.pop(0)
         elif a in ("--bg", "--notify"):
             opt[a[2:]] = True
@@ -129,6 +134,8 @@ def cmd_run(argv):
         sys.exit("agent: empty brief")
     if opt["mode"] not in ("auto", "read", "full"):
         sys.exit("agent: --mode is auto, read or full")
+    if opt["effort"] and (llm != "perplexity" or opt["effort"] not in EFFORTS):
+        sys.exit("agent: --effort is for perplexity: " + ", ".join(EFFORTS))
     try:
         opt["timeout"] = max(1, int(opt["timeout"]))
     except ValueError:
@@ -157,7 +164,7 @@ def cmd_run(argv):
             pane = ""
     parent_llm = os.environ.get("MT_AGENT_LLM") or parent_llm   # a helper starting a helper
     meta = {
-        "id": aid, "llm": llm, "name": opt["name"] or " ".join(brief.split())[:40], "mode": opt["mode"],
+        "id": aid, "llm": llm, "name": opt["name"] or " ".join(brief.split())[:40], "mode": opt["mode"], "effort": opt["effort"],
         "dir": opt["dir"], "exe": exe, "parent_pane": pane, "parent_label": label, "parent_llm": parent_llm,
         "deliver": "pane" if opt["bg"] and pane else "stdout", "notify": opt["notify"],
         "timeout": opt["timeout"], "started": int(time.time()), "status": "running",
@@ -186,6 +193,8 @@ def cmd_run(argv):
 
 def child_command(meta):
     exe, mode = meta["exe"], meta["mode"]
+    if meta["llm"] == "perplexity":
+        return [exe, "ask"] + (["--effort", meta["effort"]] if meta.get("effort") else []) + ["-"]
     if meta["llm"] == "claude":
         perm = {"auto": "auto", "read": "plan", "full": "bypassPermissions"}[mode]
         return [exe, "-p", "--permission-mode", perm, "--output-format", "text"]
@@ -383,7 +392,7 @@ def age(seconds):
 def cmd_list(_):
     for m in recent():
         end = m.get("ended") or time.time()
-        print(f"{m['id']}  {NAMES[m['llm']]:7}  {m['status']:7}  {age(end - m['started']):>4}  from {m.get('parent_label') or '-':3}  {m['name']}")
+        print(f"{m['id']}  {NAMES[m['llm']]:10}  {m['status']:7}  {age(end - m['started']):>4}  from {m.get('parent_label') or '-':3}  {m['name']}")
     return 0
 
 

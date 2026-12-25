@@ -48,6 +48,9 @@
   "llm": {
     "default": "shell"
   },
+  "perplexity": {
+    "effort": "low"
+  },
   "llm_look": {
     "enabled": true,
     "strength": "full"

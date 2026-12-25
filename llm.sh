@@ -1,12 +1,14 @@
 #!/bin/zsh
-# llm.sh start <pane> [claude|codex|shell] (omitted: use the default)
-# llm.sh bin <claude|codex>                  full path of that CLI (also used by agent.py)
+# llm.sh start <pane> [claude|codex|perplexity|gemini|shell] (omitted: use the default)
+# llm.sh bin <claude|codex|perplexity|gemini> full path of that CLI (also used by agent.py); Perplexity is our own pplx.py
 D=${0:A:h}
 
 binary() {
   if [[ $1 == claude ]]; then
     local candidate=${MT_CLAUDE_BIN:-$HOME/.local/bin/claude}
     if [[ -x $candidate ]]; then print -r -- "$candidate"; else whence -p claude; fi
+  elif [[ $1 == perplexity ]]; then print -r -- "$D/pplx.py"
+  elif [[ $1 == gemini ]]; then whence -p ${MT_GEMINI_BIN:-gemini}   # Google's own CLI, when it is installed
   else
     local candidate=${MT_CODEX_BIN:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex}
     if [[ -n $MT_CODEX_BIN && -x $candidate ]]; then print -r -- "$candidate"
@@ -25,7 +27,7 @@ start() {
   [[ $pane == '%'[0-9]## ]] || return 2
   if [[ -z $llm ]]; then
     llm=$("$D/settings.sh" get llm.default) || return
-    [[ $llm == claude || $llm == codex ]] || llm=shell
+    [[ $llm == (claude|codex|perplexity) ]] || llm=shell
   fi
   tmux wait-for -L "mt-launch-$pane" || return
   {
@@ -36,7 +38,7 @@ start() {
     fi
     case $llm in
       shell) tmux set -p -t "$pane" @llm shell; return ;;
-      claude|codex) ;;
+      claude|codex|perplexity|gemini) ;;
       *) return 2 ;;
     esac
     bin=$(binary "$llm")
@@ -76,6 +78,7 @@ run_llm() {
       # The CLI queues SessionStart until the first prompt in a fresh tab.
       print -r -- '{"hook_event_name":"SessionStart"}' | "$D/codex-hook.py"
     fi
+    [[ $llm == perplexity ]] && trap : INT   # Ctrl-C stops the answer (pplx.py), not this script around it
     "$bin" "${args[@]}"
   } always {
     if [[ $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]]; then
@@ -91,5 +94,5 @@ case $1 in
   start) start "$2" "$3" ;;
   run) run_llm "$2" "$3" "$4" ;;
   bin) binary "$2" ;;
-  *) print -u2 'usage: llm.sh start <pane> [claude|codex|shell]'; exit 2 ;;
+  *) print -u2 'usage: llm.sh start <pane> [claude|codex|perplexity|gemini|shell]'; exit 2 ;;
 esac

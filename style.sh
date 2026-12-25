@@ -26,7 +26,7 @@ tmux set -t $S set-titles-string '#{?#{@task_name},#{@task_name},MultitaskTmux}'
 # is wide enough), subtle = the mark alone in that colour. Shells and every non-tab pane have none.
 M=""
 if [[ $LE == true ]]; then
-  for m in claude codex; do
+  for m in claude codex perplexity gemini; do
     if [[ $LS == full ]]; then M+="#{?$(mt_look_on $m),#[bg=$MT_LOOK[$m.acc] fg=$MT_LOOK[$m.ink] bold] $MT_LOOK[$m.mark] #{?#{e|>=:#{pane_width},80},$MT_LOOK[$m.name] ,}#[default],}"
     else M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc] bold] $MT_LOOK[$m.mark]#[default],}"; fi
   done
@@ -61,6 +61,8 @@ tmux bind-key G run-shell "'$D/settings.sh' menu main '#{client_name}' >/dev/nul
 tmux bind-key -n MouseDown1Control0 display-menu -O -t = -x M -y M -T 'Start in tab' \
   'Claude Code' c "run-shell \"'$D/llm.sh' start '#{pane_id}' claude\"" \
   'Codex' x "run-shell \"'$D/llm.sh' start '#{pane_id}' codex\"" \
+  'Perplexity' p "run-shell \"'$D/llm.sh' start '#{pane_id}' perplexity\"" \
+  'Gemini' g "run-shell \"'$D/llm.sh' start '#{pane_id}' gemini\"" \
   'Shell' s "run-shell \"'$D/llm.sh' start '#{pane_id}' shell\""
 tmux bind-key -n MouseDown1Control1 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border new '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' add '#{pane_id}' >/dev/null 2>&1 || true\""
 tmux bind-key -n MouseDown1Control2 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border delete '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' close '#{pane_id}' >/dev/null 2>&1 || true\""

@@ -99,11 +99,20 @@ When a tab's state **changes** to *needs input* or *review*, `mt_state.put()` st
 
 ## Multi-LLM tabs
 
-Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
+Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, **Perplexity**, **Gemini** (when Google's `gemini` CLI is installed), or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
 
 On first launch, use Codex’s `/hooks` command to review and trust the MultitaskTmux hooks. The launcher registers them for that Codex invocation. It looks for `codex` on PATH and in the ChatGPT and Codex app bundles. Set `MT_CODEX_BIN` to an absolute executable path for another installation.
 
-Both layouts show the provider, state, and context per LLM tab. Claude usage comes from its status line. Codex usage and context come from the latest token snapshots available to its turn-completion hook. Codex context is the latest reported turn token count as a fraction of the reported context window. Missing context and unavailable or expired Codex quota windows show `n/a`. Claude name suggestions are hidden in Codex tabs.
+Both layouts show the provider, state, and context per LLM tab. Claude usage comes from its status line. Codex usage and context come from the latest token snapshots available to its turn-completion hook. Codex context is the latest reported turn token count as a fraction of the reported context window. Missing context and unavailable or expired Codex quota windows show `n/a`. Claude name suggestions are hidden in Codex and Perplexity tabs.
+
+### Perplexity
+A Perplexity tab (`pplx.py`) answers questions from the web and lists its sources. It is a search assistant, not a coding agent: it sees no files and runs nothing.
+
+- **Key**: it needs an API key from [console.perplexity.ai](https://console.perplexity.ai/project/keys), billed per use by Perplexity. The first start asks for it (hidden) and keeps it in the macOS Keychain (`multitasktmux-perplexity`); `PERPLEXITY_API_KEY` wins if it is set. The key is only ever sent to `api.perplexity.ai`.
+- **Start screen**: the Perplexity logo drawn in dots, when the tab is tall enough (`app/logos/build_art.py`).
+- **In the tab**: type a question, or paste one (several lines stay one question). Follow-ups keep the conversation. `/new`, `/effort <level>`, `/key`, `/quit`; Ctrl-C stops an answer.
+- **Effort** = Perplexity's levels `fast`, `low` (default), `medium`, `high`, `xhigh`, `ultra`: higher is deeper, slower and dearer. Default: `settings.sh set perplexity.effort '"medium"'`.
+- **Cost**: shown under each answer as Perplexity reports it; the dashboard row shows the tab's total instead of the context. A stopped answer may still be billed, and is not in that total.
 
 ### Model look
 Each tab wears the look of what it runs, so you can tell Claude from ChatGPT without reading:
@@ -112,8 +121,11 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 |---|---|---|---|---|
 | Claude Code | `✻` on terracotta `#d97757` (`✻ Claude` in a tab 80+ columns wide) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | `✻n` |
 | ChatGPT (Codex) | `>_` black on white (`>_ ChatGPT` when wide) | near black `#131619`, neutral text `#ececec` | `Codex` in white | `>_n` |
+| Perplexity | `◈` on turquoise `#20b8cd` (`◈ Perplexity` when wide) | your Terminal colours | `Perplexity` in turquoise | `◈n` |
+| Gemini | `✦` white on blue `#3b6fe0` | your Terminal colours | `Gemini ○ open` (no hooks: the board cannot tell what it is doing) | `✦n` |
 | Shell | nothing | your Terminal colours | as before | nothing |
 
+- **Real logos**: `build-app.sh` installs a tiny font, `app/logos/MXTmuxLogos.ttf`, in `~/Library/Fonts`. With it the marks in this table become the logos of Claude, ChatGPT Codex, Gemini and Perplexity, two characters wide. Without it (delete the file, then `settings.sh apply`) the marks stay. The logos are trademarks of their owners; they only name what a tab runs. MX Tmux is not affiliated with them.
 - **Alerts always win.** Fill replaces the tab colours until you have seen the alert; outline and blink use the borders, which the look never touches; the state badge keeps its place right after the tab's label.
 - The boards bar, the dashboard, the CRM box and placeholders never get a look. A tab that goes back to a shell prompt loses it at once.
 - A tab counts as Claude / ChatGPT while ▷ runs it there, or while its hooks have tagged it and something other than a shell prompt is in front; a Claude typed by hand whose tag was lost is recognised by its program name (same rule everywhere: `mt_llm` in `mt.zsh`).
@@ -121,16 +133,17 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 - Colours are 24-bit; a terminal without them gets the nearest of the 256 (tmux converts): the marks stay clear, the two tab backgrounds become two close dark greys.
 - **Try a change before it is merged**: `./preview.sh` (from a new Terminal window) builds a throwaway board from this checkout on its own tmux server, with static mock screens of both products, a shell tab to start a real one and two tabs in alert; `Ctrl-b L` switches full / subtle / off; `./preview.sh stop` ends it. It never talks to the live boards (own socket, own state, a copy of your settings). Evidence of the look as text: `docs/llm-look/`.
 
-## Hand a task to the other model (Claude <-> ChatGPT)
+## Hand a task to another model (Claude, ChatGPT, Perplexity)
 Ask a Claude tab to "hand this to ChatGPT", or a Codex tab to "hand this to Claude": each has a skill for it (`./install-skills.sh` installs them: `chatgpt-agent` for Claude Code, `claude-agent` for Codex). Both call one script:
 
-`agent.py run <claude|codex> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
+`agent.py run <claude|codex|perplexity> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
 
 - The helper runs in its own detached tmux session `agent-<id>` (watch it: `tmux attach -t agent-<id>`). It never changes the state of the tab that asked.
 - **The answer comes back by itself.** Claude runs the command in the background and is woken up with the answer. A Codex tab uses `--bg`: the answer is typed into that tab as soon as it is idle (never into a permission prompt, never into a plain shell).
 - The helper is told to follow the whole brief, closing steps included (notify, start another agent, deploy), and to name any step it could not do. Helpers can start helpers (3 levels at most).
 - `--mode auto` (default): the helper acts alone and risky actions go through its own model's automatic review. `read` = read-only. `full` = no checks.
 - The dashboard shows one `↳ helper` row per running helper, and for 10 minutes after it ends.
+- **Perplexity as a researcher**: ask a Claude or Codex tab to "ask Perplexity ..." (skill `perplexity-agent`): `agent.py run perplexity [--effort LEVEL] "<question>"`. It gets the question as written and returns the answer, its links and the cost. `--dir` and `--mode` mean nothing to it, and it cannot start helpers.
 - `agent.py list | result <id> | wait <id> | stop <id>`. Brief, answer and log are kept in `state/agents/<id>/`.
 
 ## File viewer (show a PDF, an image, a page; answer from the window)
@@ -168,7 +181,8 @@ An agent that produced a file, or you from any tab, runs:
 | `act.py` | applies a line: allow a permission once, type the git command (click from the bar, the dashboard, the notification, or by itself); `state/actions.log` |
 | `style.sh` | borders, state badges, `Ctrl-b C` binding |
 | `dashboard.sh` | the one dashboard: per-pane state, counts, load, for the board it is on (works it out every tick; 2 s while something works or you were active in the last minute, else 5 s) |
-| `llm.sh` | starts Claude Code, Codex, or a shell from the title bar or a new tab |
+| `llm.sh` | starts Claude Code, Codex, Perplexity, or a shell from the title bar or a new tab |
+| `pplx.py` | the Perplexity chat tab, `pplx.py ask` (one question) and `pplx.py key` (Keychain) |
 | `preview.sh`, `preview/` | throwaway board from this checkout on its own tmux server (mock Claude / ChatGPT screens, real ones through ▷); `capture.sh` + `crop.py` write `docs/llm-look/` |
 | `agent.py`, `skills/`, `install-skills.sh` | hand a task to the other model and bring its answer back; the skills that teach Claude Code and Codex to use it and the file viewer |
 | `view.py` | file viewer: local on-demand server, one window per file that follows its tab, feedback typed into the tab that opened it (`state/view/`) |
