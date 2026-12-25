@@ -54,7 +54,11 @@ test_pplx_first_start_signs_in_the_account_only() {
   wait_for 6 shows $p 'Your Pro subscription' || { tmux capture-pane -p -t $p; return 1; }
   assert_eq "$(grep '^login' $FAKE_PPLX/calls)" 'login --account-only' 'this Mac is never connected' || return 1
   say $p '/quit'; wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]" || return 1
-  : > $FAKE_PPLX/no_access; "$ROOT/llm.sh" start $p perplexity; wait_for 6 shows $p 'needs Pro, Max or Enterprise' || return 1
+  : > $FAKE_PPLX/no_access; tmux send-keys -t $p clear Enter; sleep 0.3; tmux clear-history -t $p
+  "$ROOT/llm.sh" start $p perplexity; wait_for 6 shows $p 'me@example.org has no Perplexity plan' || { tmux capture-pane -p -t $p; return 1; }
+  tmux send-keys -t $p Enter; wait_for 6 shows $p 'Your Pro subscription (me@example.org)' || { tmux capture-pane -p -t $p; return 1; }
+  assert_eq "$(grep -A1 '^logout' $FAKE_PPLX/calls)" $'logout --account-only\nlogin --account-only' 'signed out of the wrong account first' || return 1
+  say $p '/quit'
   wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]" || return 1
   tmux set-environment -g MT_PPLX_BIN /nonexistent; say $p 'export MT_PPLX_BIN=/nonexistent'; "$ROOT/llm.sh" start $p perplexity
   wait_for 6 shows $p 'install it now' || return 1
@@ -194,4 +198,11 @@ assert len({len(l) for l in rows}) == 1, f"frame rows of {[len(l) for l in rows]
 import act
 assert act.width(logos) == 8 and act.width("\u4e00a") == 3, act.width(logos)
 PYTHON
+}
+
+test_pplx_own_messages_break_between_words() {
+  t_env; pplx_env; trap pplx_down EXIT
+  tmux new-session -d -s w60 -x 60 -y 30 "$ROOT/pplx.py"; wait_for 5 shows w60: 'on this Mac' || wait_for 1 shows w60: 'this Mac' || return 1
+  local text="$(tmux capture-pane -p -t w60:)" w
+  for w in "Perplexity's" cloud, subscription; do assert_has "$text" $w 'whole word on one row' || return 1; done
 }

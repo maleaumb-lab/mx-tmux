@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import textwrap
 import unicodedata
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -31,7 +32,7 @@ LOGO = "\x1b[38;2;38;92;102m"      # quiet turquoise, behind the text like the l
 HELP = """  /new             forget this conversation, start another
   /effort [LEVEL]  how hard it thinks (higher = slower, more credits); without a level: the list
   /usage           what is left of your plan
-  /login           sign in again
+  /login           use another Perplexity account
   /quit            back to the shell (Ctrl-D too); Ctrl-C stops an answer"""
 
 
@@ -53,15 +54,23 @@ def cli():
     return "" if os.environ.get("MT_PPLX_BIN") else shutil.which("perplexity") or ""
 
 
+def note(text, colour=""):
+    """One of our own messages, broken between words at the width of the tab."""
+    wide = max(20, min(100, shutil.get_terminal_size().columns - 1))
+    print("\n".join(colour + line + (N if colour else "") for line in textwrap.wrap(text, wide, initial_indent="  ", subsequent_indent="  ",
+                                                                                   break_on_hyphens=False)))
+
+
 def account():
-    """-> (signed in?, may use it?, plan). Raises Failed when Perplexity cannot tell."""
+    """-> (signed in?, may use it?, plan, email). Raises Failed when Perplexity cannot tell."""
     try:
         r = subprocess.run([cli(), "--json", "account", "status"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
         a = json.loads(r.stdout)
         caps = a.get("capabilities") or {}
         allowed = (caps.get("computer") or {}).get("allowed")
         plan = caps.get("plan")
-        return bool(a.get("signed_in")), allowed is not False, clean(plan) if isinstance(plan, str) else ""
+        plan = plan.get("tier") if isinstance(plan, dict) else plan
+        return bool(a.get("signed_in")), allowed is not False, one_line(plan, 30) if isinstance(plan, str) else "", one_line(a.get("email"), 100)
     except subprocess.TimeoutExpired:
         raise Failed("Perplexity did not answer; try again in a minute")
     except (OSError, ValueError, AttributeError):
@@ -69,8 +78,9 @@ def account():
 
 
 def install():
-    print(f"  This uses {B}your Perplexity subscription{N} (Pro, Max or Enterprise), no API key.")
-    print("  It needs Perplexity's own command-line app: about 80 MB, in ~/.local. Nothing starts in the background.\n")
+    note("This uses your Perplexity subscription (Pro, Max or Enterprise), no API key.")
+    note("It needs Perplexity's own command-line app: about 80 MB, in ~/.local. Nothing starts in the background.")
+    print()
     input(f"  {B}Enter{N} = install it now   ·   Ctrl-C = not now ")
     with tempfile.TemporaryDirectory() as d:
         script = os.path.join(d, "install.sh")
@@ -81,25 +91,41 @@ def install():
 
 
 def login():
-    print("\n  Sign in in the browser window that opens. Only your account: this Mac is not connected to it.\n")
+    print()
+    note("Sign in in the browser window that opens. Only your account: this Mac is not connected to it.")
+    print()
     # --account-only: without it Perplexity could also run commands on this Mac
     if subprocess.run([cli(), "login", "--account-only"]).returncode:
         raise Failed("the sign-in did not finish")
+
+
+def switch(email=""):
+    """Another account. The app signs in whichever account the browser is using, so that one comes first."""
+    print()
+    note(f"To use another account{' than ' + email if email else ''}:")
+    note("1. In your browser, open perplexity.ai, sign out, and sign in to the right account (Apple, Google or email).")
+    note("2. Come back here and press Enter.")
+    input(f"\n  {B}Enter{N} = continue   ·   Ctrl-C = not now ")
+    subprocess.run([cli(), "logout", "--account-only"], stdin=subprocess.DEVNULL, capture_output=True)    # signed in, login does nothing
+    login()
 
 
 def set_up():
     """Installed, signed in and allowed -> the plan's name. Asks the user where needed."""
     if not cli():
         install()
-    signed, allowed, plan = account()
+    signed, allowed, plan, email = account()
     if not signed:
         login()
-        signed, allowed, plan = account()
+        signed, allowed, plan, email = account()
+    while signed and not allowed:
+        print()
+        note(f"{email or 'This account'} has no Perplexity plan that includes this (Pro, Max or Enterprise).", R)
+        switch(email)
+        signed, allowed, plan, email = account()
     if not signed:
         raise Failed("you are not signed in")
-    if not allowed:
-        raise Failed(why(6))
-    return plan
+    return plan, email
 
 
 def why(code, said=""):
@@ -370,14 +396,18 @@ def chat():
     print("\x1b[?7l" + logo() + "\x1b[?7h")      # no line wrap: a tab that is just being resized must not break it
     board.state("ready")
     try:
-        plan = set_up()
+        plan, email = set_up()
     except Failed as e:
-        print(f"\n  {R}{e}{N}\n  Click ▷ Perplexity to try again.\n")
+        print()
+        note(str(e), R)
+        note("Click ▷ Perplexity to try again.")
+        print()
         return
     except (EOFError, KeyboardInterrupt):
         print("\n")
         return
-    print(f"  {G}Your {plan + ' ' if plan else ''}subscription · questions run in Perplexity's cloud, not on this Mac{N}\n")
+    note(f"Your {plan + ' ' if plan else ''}subscription{' (' + email + ')' if email else ''} · questions run in Perplexity's cloud, not on this Mac", G)
+    print()
     while True:
         try:
             q = read_question()
@@ -406,10 +436,12 @@ def chat():
                 print(clean(r.stdout if r.returncode == 0 else "  " + why(r.returncode, one_line(r.stderr))).rstrip() + "\n")
             elif word == "/login":
                 try:
-                    login()
+                    plan, email = (switch(), set_up())[1]
+                    previous = None
+                    note(f"Now using {email or 'the other account'}.", G)
                 except Failed as e:
                     print(f"  {R}{e}{N}")
-                except KeyboardInterrupt:
+                except (EOFError, KeyboardInterrupt):
                     print()
             else:
                 print(HELP)
@@ -466,7 +498,7 @@ def main():
         elif argv == ["status"]:
             if not cli():
                 raise Failed("Perplexity's app is not installed: click ▷ Perplexity in a tab")
-            signed, allowed, plan = account()
+            signed, allowed, plan, _ = account()
             if not signed or not allowed:
                 raise Failed(why(3 if not signed else 6))
             print("signed in to Perplexity" + (f" ({plan})" if plan else ""))

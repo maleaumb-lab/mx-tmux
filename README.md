@@ -112,7 +112,7 @@ A Perplexity tab (`pplx.py`) answers questions from the web and lists its source
 - **Set-up**: it goes through [Perplexity's own command-line app](https://github.com/perplexityai/perplexity) (Pro, Max or Enterprise). The first ▷ Perplexity offers to install it, then opens the browser to sign in. Only your account is signed in; this Mac is not connected, so Perplexity cannot read files or run commands on it.
 - **What it uses**: every question is a Perplexity *Computer* session in Perplexity's cloud, which counts against the plan's Computer usage and credits (an ordinary search on perplexity.ai does not). The credits Perplexity reports are shown under each answer and in the dashboard row. `/usage` shows what is left. Extra credits are only bought automatically if you turned that on in your Perplexity account.
 - **Approvals**: when a session wants to do something that needs your approval, the tab declines it. When it asks a question, type the answer.
-- **In the tab**: type a question, or paste one (several lines stay one question). Follow-ups keep the conversation. `/new`, `/effort [level]`, `/usage`, `/login`, `/quit`; Ctrl-C stops an answer. The session is also on perplexity.ai, at the link under the answer.
+- **In the tab**: type a question, or paste one (several lines stay one question). Follow-ups keep the conversation. `/new`, `/effort [level]`, `/usage`, `/login` (another account), `/quit`; Ctrl-C stops an answer. The session is also on perplexity.ai, at the link under the answer.
 - **Effort**: `/effort` lists Perplexity's levels. Default for new conversations: your account's, or `settings.sh set perplexity.effort '"<level>"'`.
 - **Start screen**: the Perplexity logo drawn in dots, when the tab is tall enough (`app/logos/build_art.py`).
 

@@ -36,8 +36,12 @@ def stopped(n, _):
 if argv[:1] == ["login"]:
     open(os.path.join(DIR, "signed_in"), "w").close()
     print("Signed in")
+elif argv == ["logout", "--account-only"]:      # the next account that signs in has a plan
+    for name in ("signed_in", "no_access"):
+        if os.path.exists(os.path.join(DIR, name)):
+            os.remove(os.path.join(DIR, name))
 elif argv == ["--json", "account", "status"]:
-    print(json.dumps({"signed_in": signed, "capabilities": {"plan": "Pro" if signed else None, "computer": {
+    print(json.dumps({"signed_in": signed, "email": "me@example.org" if signed else None, "capabilities": {"plan": {"tier": "Pro" if signed else None}, "computer": {
         "allowed": signed and not os.path.exists(os.path.join(DIR, "no_access"))}}}))
     sys.exit(0 if signed else 3)
 elif argv[:2] == ["computer", "exec"]:
