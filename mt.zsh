@@ -123,7 +123,7 @@ mt_model() {
     (( p > ${dirp[$s]:-0} )) && { dirp[$s]=$p; B_DIR[$s]=$dir; }
     [[ $'\n'${B_DIRS[$s]}$'\n' == *$'\n'"$dir"$'\n'* ]] || B_DIRS[$s]+="${B_DIRS[$s]:+$'\n'}$dir"
     if [[ $llm != (claude|codex|perplexity|gemini) ]]; then
-      case $cmd in claude|[0-9]*.[0-9]*) llm=claude ;; codex) llm=codex ;; gemini) llm=gemini ;; *) llm="" ;; esac
+      case $cmd in claude|[0-9]*.[0-9]*) llm=claude ;; codex) llm=codex ;; gemini|agy) llm=gemini ;; *) llm="" ;; esac
     fi
     ts=0
     if [[ -z $llm && $cmd == (zsh|bash|sh|fish) ]]; then      # plain shell: its terminal's last read/write

@@ -48,7 +48,7 @@ test_bad_input_is_refused() {
   t_env; trap t_teardown EXIT; stub_agents
   agent run claude --dir /nonexistent-dir "x" 2>/dev/null && return 1
   agent run claude --mode wild "x" 2>/dev/null && return 1
-  agent run gemini "x" 2>/dev/null && return 1
+  agent run nosuchmodel "x" 2>/dev/null && return 1
   MT_AGENT_DEPTH=3 agent run claude --dir /tmp "x" 2>/dev/null && return 1
   return 0
 }
