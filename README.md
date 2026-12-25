@@ -2,7 +2,7 @@
 
 Run several Claude Code and Codex sessions side by side in tmux, and see which one needs your input. Free and open source (MIT).
 
-[![MX Tmux: Claude Code, Codex and Gemini CLI side by side in tmux, above a dashboard](docs/mx-tmux-board.png)](https://youtu.be/dXy-lKFpoyc)
+[![MX Tmux: Claude Code, Perplexity and Codex side by side in tmux, above a dashboard](docs/mx-tmux-board.png)](https://youtu.be/dXy-lKFpoyc)
 
 **[▶ Watch the 48-second film on YouTube](https://youtu.be/dXy-lKFpoyc)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
 
@@ -11,7 +11,7 @@ The picture shows the **Banner** layout, with the dashboard at the bottom: click
 - **Needs input / ready for review**: each tab gets a red or blue badge, the dashboard counts them, and a Mac notification tells you when you are elsewhere.
 - **Claude Code and Codex call each other**: run `./install-skills.sh` once, and one can hand a task to the other. The answer comes back to the tab that asked.
 - **Allow once**: approve a Claude Code or Codex permission from the bar, without looking for the tab.
-- **Claude Code, Codex or a shell** in any tab (other terminal tools, such as Gemini's or Perplexity's, run in a shell tab), up to 8 terminals per board, one board per project.
+- **Claude Code, Codex, Perplexity, Gemini or a shell** in any tab, up to 8 terminals per board, one board per project.
 - **Three panels** show the output of any command: deploys, to-do list, tickets.
 
 The app installs under the name **MultitaskTmux**.
