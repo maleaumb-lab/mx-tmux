@@ -7,7 +7,7 @@
 #   ✓ git push origin   only while a tab waits: what its most urgent tab wants. ✓ = allow that permission once,
 #                       ▶ = type the one git command its answer asked for (act.py); else the plain line
 #     main ●3 ↑2 ↓1 +1  only in a git repository: branch, changed files, ahead / behind, other repositories, pull request
-#                       where the badge row has room: how many tabs run Claude / ChatGPT / Perplexity / Gemini, in their product's colour (model look)
+#                       where the badge row has room: how many tabs run each model, in their product's colour (model look)
 #                     blank
 #   + New board
 # mt_rows (mt.zsh) decides which row shows what; `ws.sh click` reads the same map, and state/bar.map (written here) for
@@ -50,16 +50,17 @@ git_refresh() {  # git_refresh <forced 0|1> : ask gitbar.py (background) about t
 bgcode() {  # tmux colour name of a fill shade -> SGR background
   case $1 in colour<->) print -r -- "48;5;${1#colour}" ;; *) print -r -- "48;5;235" ;; esac
 }
+typeset -gA LC   # model look: each model's colour
 load() {  # one settings read (2 extra for the shades), again only when the settings file changes
   local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.highlight colours.input colours.review colours.working alerts.enabled alerts.input.fill alerts.input.blink alerts.review.fill alerts.review.blink llm_look.enabled)}")
   HI=$'\e[1;38;'"$(mt_sgr "$v[1]" '5;220')m"
   IN=$'\e[48;'"$(mt_sgr "$v[2]" '5;160');38;5;231;1m"; RV=$'\e[48;'"$(mt_sgr "$v[3]" '5;27');38;5;231;1m"; WK=$'\e[38;'"$(mt_sgr "$v[4]" '5;41')m"
   EN=$v[5] F_input=$v[6] B_input=$v[7] F_review=$v[8] B_review=$v[9] LKE=$v[10]
-  LCL=$'\e[38;'"$(mt_sgr "$MT_LOOK[claude.acc]" '5;173')m"; LCX=$'\e[38;'"$(mt_sgr "$MT_LOOK[codex.acc]" '5;255')m"; LCP=$'\e[38;'"$(mt_sgr "$MT_LOOK[perplexity.acc]" '5;44')m"; LCG=$'\e[38;'"$(mt_sgr "$MT_LOOK[gemini.acc]" '5;69')m"
+  local m; for m in $MT_LLMS; do LC[$m]=$'\e[38;'"$(mt_sgr "$MT_LOOK[$m.acc]" '5;255')m"; done
   SH_input=$'\e['"$(bgcode "$("$R/settings.sh" shade input)")m"; SH_review=$'\e['"$(bgcode "$("$R/settings.sh" shade review)")m"
 }
 frame() {  # frame <width> <height> <blink phase> : draws from the model already loaded
-  local W=$1 H=$2 phase=$3 out=$'\e[H' rows=0 i=0 s name bg mark num tail line2 plain pad n=$#BOARDS x marks mlen
+  local W=$1 H=$2 phase=$3 out=$'\e[H' rows=0 i=0 s name bg mark num tail line2 plain pad n=$#BOARDS x marks mlen m
   local ctl ap aid ak at badge avail gts gb gd ga gh gm gpr gslow suf csuf k; local -a gplain gcol
   BLINKING=0; MAP=""; mt_rows $H
   out+="${G} BOARDS${N}${K}"; rows=1
@@ -116,13 +117,11 @@ frame() {  # frame <width> <height> <blink phase> : draws from the model already
     fi
     marks="" mlen=0   # model look: ✻n >_n at the right end, only when the row has room for them
     if [[ $LKE == true ]]; then
-      (( B_CL[$s] > 0 )) && { marks+="${LCL}${MT_LOOK[claude.mark]}${B_CL[$s]}${N}${bg}"; (( mlen += ${#MT_LOOK[claude.mark]} + ${#B_CL[$s]} )); }
-      (( B_CL[$s] > 0 && B_CX[$s] > 0 )) && { marks+=" "; (( mlen++ )); }
-      (( B_CX[$s] > 0 )) && { marks+="${LCX}${MT_LOOK[codex.mark]}${B_CX[$s]}${N}${bg}"; (( mlen += ${#MT_LOOK[codex.mark]} + ${#B_CX[$s]} )); }
-      (( mlen > 0 && B_CP[$s] > 0 )) && { marks+=" "; (( mlen++ )); }
-      (( B_CP[$s] > 0 )) && { marks+="${LCP}${MT_LOOK[perplexity.mark]}${B_CP[$s]}${N}${bg}"; (( mlen += ${#MT_LOOK[perplexity.mark]} + ${#B_CP[$s]} )); }
-      (( mlen > 0 && B_CG[$s] > 0 )) && { marks+=" "; (( mlen++ )); }
-      (( B_CG[$s] > 0 )) && { marks+="${LCG}${MT_LOOK[gemini.mark]}${B_CG[$s]}${N}${bg}"; (( mlen += ${#MT_LOOK[gemini.mark]} + ${#B_CG[$s]} )); }
+      for m in $MT_LLMS; do
+        x=${B_LLM[$s.$m]:-0}; (( x > 0 )) || continue
+        (( mlen > 0 )) && { marks+=" "; (( mlen++ )); }
+        marks+="${LC[$m]}${MT_LOOK[$m.mark]}${x}${N}${bg}"; (( mlen += ${#MT_LOOK[$m.mark]} + ${#x} ))
+      done
       (( mlen > 0 && pad >= mlen + 2 )) && { (( pad -= mlen + 1 )); marks+=" "; } || marks=""
     fi
     out+=$'\n'"${bg}${line2}${(l:$pad:: :)}${marks}${ctl}${N}"

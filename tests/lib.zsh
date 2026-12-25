@@ -15,7 +15,7 @@ t_env() {
   export TMUX=$TMUX_TMPDIR/tmux-$UID/default
   export MT_STATE=$TMUX_TMPDIR/state MT_SETTINGS=$TMUX_TMPDIR/settings.json
   mkdir -p $MT_STATE
-  export MT_GEMINI_BIN=/nonexistent MT_PPLX_BIN=/nonexistent MT_OPEN=/usr/bin/true   # never the real apps, accounts or browser
+  export MT_GEMINI_BIN=/nonexistent MT_PPLX_BIN=/nonexistent MT_MISTRAL_BIN=/nonexistent MT_GROK_BIN=/nonexistent MT_OLLAMA_BIN=/nonexistent MT_OPEN=/usr/bin/true; unset MT_OLLAMA_URL OLLAMA_MODELS   # never the real apps, accounts or browser
   export MT_NOTIFY_LOG=${MT_NOTIFY_LOG:-$TMUX_TMPDIR/notify.log}   # tests never send a real Mac notification (a test may name its own log)
 }
 t_board() {  # t_board [session] [n] : build a board in the background on the isolated server

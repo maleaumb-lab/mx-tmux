@@ -128,7 +128,7 @@ case $1 in
     "$0" set "$2" $v || exit 1
     [[ $2 == (notifications|actions|git|view).* ]] || "$0" apply ;;   # notifications are read at send time: nothing to restyle
   reset) rm -f "$F"; "$0" apply ;;
-  llm) [[ $2 == (claude|codex|perplexity|gemini|shell) ]] || exit 2
+  llm) source "${0:A:h}/mt.zsh"; [[ $2 == shell || $2 == $~MT_ANY ]] || exit 2
        "$0" set llm.default "\"$2\"" ;;
   look)       # look full|subtle|off|on|cycle : how much of its product's look a Claude / ChatGPT tab wears
     case $2 in

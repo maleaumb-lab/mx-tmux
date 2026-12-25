@@ -45,27 +45,42 @@ typeset -gA MT_LOOK=(
   perplexity.acc '#20b8cd' perplexity.ink '#08191c' perplexity.bg 'default' perplexity.fg 'default' perplexity.mark '◈' perplexity.name 'Perplexity'
   gemini.acc '#3b6fe0' gemini.ink 'colour231' gemini.bg 'default' gemini.fg 'default' gemini.mark '✦' gemini.name "${MT_GEMINI_NAME:-Antigravity}"   # MT_GEMINI_NAME=Gemini: for films and screenshots
 )
+MT_LOOK+=(
+  mistral.acc '#ff8205' mistral.ink '#1a0d00' mistral.mark '▆' mistral.name 'Mistral'
+  grok.acc '#a7adb5' grok.ink '#0b0d0f' grok.mark '⊘' grok.name 'Grok'
+  ollama.acc '#ffffff' ollama.ink '#101214' ollama.mark '⌂' ollama.name 'Ollama'
+  deepseek.acc '#4d6bfe' deepseek.ink 'colour231' deepseek.mark '≈' deepseek.name 'DeepSeek'
+)
+# Every model a tab can run, in the order of the ▷ menu and of the counts. MT_CHATS = our own chat programs (webchat.py), known by
+# the tag of their tab only. A new model: here, its look above, its program in llm.sh (binary), agent.py (NAMES) and defaults.json.
+typeset -ga MT_CHATS=(perplexity gemini mistral grok ollama deepseek) MT_LLMS=(claude codex perplexity gemini mistral grok ollama deepseek)
+typeset -g MT_ANY="(${(j:|:)MT_LLMS})"      # as a pattern: [[ $llm == $~MT_ANY ]]
+for m in $MT_CHATS; do : ${MT_LOOK[$m.bg]:=default} ${MT_LOOK[$m.fg]:=default}; done; unset m
 # The real logos, two characters each, when their font is installed (app/logos, installed by build-app.sh). Without it the
 # plain marks above: these characters would show as empty boxes. MT_LOGOS=0|1 decides instead of the font file (tests).
 if [[ ${MT_LOGOS:-auto} == 1 || ( ${MT_LOGOS:-auto} == auto && -f $HOME/Library/Fonts/MXTmuxLogos.ttf ) ]]; then
   MT_LOOK[claude.mark]=$'\U1CE1A\U1CE1B' MT_LOOK[codex.mark]=$'\U1CE1C\U1CE1D' MT_LOOK[gemini.mark]=$'\U1CE1E\U1CE1F' MT_LOOK[perplexity.mark]=$'\U1CE20\U1CE21'
+  MT_LOOK[mistral.mark]=$'\U1CE22\U1CE23' MT_LOOK[deepseek.mark]=$'\U1CE24\U1CE25' MT_LOOK[ollama.mark]=$'\U1CE26\U1CE27' MT_LOOK[grok.mark]=$'\U1CE2A\U1CE2B'
   MT_LOOK[gemini.acc]='#5b8cff' MT_LOOK[logos]=1   # logos stand on the bar without a box (style.sh); this blue reads on a dark bar
 fi
 # Which model runs in a tab, one rule for the title bar, the tab colours, the dashboard and the boards bar:
-#   tagged (@llm = claude | codex | perplexity | gemini, set by ▷ and by the hooks): yes while ▷ owns the tab (@llm_run) or anything but a shell
+#   tagged (@llm = one of MT_LLMS, set by ▷ and by the hooks): yes while ▷ owns the tab (@llm_run) or anything but a shell
 #   prompt is in front; not tagged (a Claude typed by hand whose tag was lost): by the name of the program in front.
-# mt_llm <@llm> <pane_current_command> <@llm_run> : REPLY = claude | codex | perplexity | gemini | ""
+# mt_llm <@llm> <pane_current_command> <@llm_run> : REPLY = one of MT_LLMS, or ""
 mt_llm() {
   REPLY=$1
-  if [[ $1 != (claude|codex|perplexity|gemini) ]]; then case $2 in claude|[0-9]*.[0-9]*) REPLY=claude ;; codex) REPLY=codex ;; gemini|agy) REPLY=gemini ;; *) REPLY="" ;; esac
+  if [[ $1 != $~MT_ANY ]]; then case $2 in claude|[0-9]*.[0-9]*) REPLY=claude ;; codex) REPLY=codex ;; vibe|vibe-rs) REPLY=mistral ;; gemini|agy) REPLY=gemini ;; grok) REPLY=grok ;; *) REPLY="" ;; esac
   elif [[ -z $3 && $2 == (zsh|bash|sh|fish) ]]; then REPLY=""; fi
 }
-mt_look_on() {  # mt_look_on claude|codex|perplexity|gemini : the same rule as a tmux format (title bar)
+mt_look_on() {  # mt_look_on <model> : the same rule as a tmux format (title bar)
   local byname='#{==:#{pane_current_command},codex}'
   [[ $1 == claude ]] && byname='#{m/r:^(claude|[0-9]+[.][0-9]+.*)$,#{pane_current_command}}'
   [[ $1 == gemini ]] && byname='#{m/r:^(gemini|agy)$,#{pane_current_command}}'
-  [[ $1 == perplexity ]] && byname=0   # a Python program (like our Gemini chat): only its tag tells
-  print -r -- "#{&&:#{==:#{@shared},},#{?#{m/r:^(claude|codex|perplexity|gemini)\$,#{@llm}},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}},$byname}}"
+  [[ $1 == grok ]] && byname='#{==:#{pane_current_command},grok}'
+  if [[ $1 == (perplexity|mistral|ollama|deepseek) ]]; then   # a Python program: only its tag tells
+    print -r -- "#{&&:#{==:#{@shared},},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}}}"; return
+  fi
+  print -r -- "#{&&:#{==:#{@shared},},#{?#{m/r:^$MT_ANY\$,#{@llm}},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}},$byname}}"
 }
 
 mt_x0() {
@@ -91,7 +106,7 @@ mt_sgr() {  # mt_sgr <colour setting> <fallback "5;N"> : colour part of an SGR s
 
 # mt_model [own pane id] : fills
 #   BOARDS (ordered: by @order when set (ws.sh move), then board, board-2, ...)  HERE (board that holds the live sidebar)
-#   B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_CL B_CX B_CP B_CG   (per board; B_CL / B_CX / B_CP / B_CG = tabs running Claude / Codex / Perplexity / Gemini)
+#   B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED   (per board)   B_LLM[<board>.<model>] = its tabs running that model
 #   B_ACT   "<pane>\t<id>\t<kind>\t<text>": the line of the board's most urgent waiting tab (state/<pane>.last; input before review)
 #   B_DIR   folder of its most recently used tab, B_DIRS every tab folder (one per line): what the git refresher is asked about
 #   B_GIT   "ts|branch|changed|ahead|behind|other repos|pr|slow" from state/git.<board> (gitbar.py), B_GITB its branch, B_GITDIR the folder it was made for
@@ -101,29 +116,29 @@ mt_model() {
   local own=$1 sep=$'\x1f' SD=${MT_STATE:-$HOME/.config/tmux-board/state} now=$EPOCHSECONDS
   local id s lab shared slot vof cmd llm st ack tn sact tty arm w h lrun ts f line; local -a zt
   local ord pa wa pl dir lid lkind ltext lprobe p k n; local -A actp dirp; local -a keyed gl
-  typeset -gA B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_CL B_CX B_CP B_CG B_ORDER B_ACT B_DIR B_DIRS B_GIT B_GITB B_GITDIR
+  typeset -gA B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_LLM B_ORDER B_ACT B_DIR B_DIRS B_GIT B_GITB B_GITDIR
   B_ORDER=() B_ACT=() B_DIR=() B_DIRS=() B_GIT=() B_GITB=() B_GITDIR=()
   typeset -ga BOARDS; typeset -g HERE="" ANY_WORKING=0 LAST_ACT=0 OWN_W=0 OWN_H=0
   typeset -A last busy
-  B_NAME=() B_IN=() B_INU=() B_RV=() B_WK=() B_TABS=() B_SHELLS=() B_IDLE=() B_ARMED=() B_CL=() B_CX=() B_CP=() B_CG=() BOARDS=()
+  B_NAME=() B_IN=() B_INU=() B_RV=() B_WK=() B_TABS=() B_SHELLS=() B_IDLE=() B_ARMED=() B_LLM=() BOARDS=()
   while IFS=$sep read -r id s lab shared slot vof cmd llm st ack tn sact tty arm w h lrun ord pa wa pl dir; do
     [[ $id == $own ]] && { OWN_W=$w OWN_H=$h; }
     [[ $s == board* ]] || continue
     (( sact > LAST_ACT )) && LAST_ACT=$sact
     if [[ -z ${B_TABS[$s]} ]]; then
-      BOARDS+=($s); B_TABS[$s]=0 B_IN[$s]=0 B_INU[$s]=0 B_RV[$s]=0 B_WK[$s]=0 B_SHELLS[$s]=0 B_CL[$s]=0 B_CX[$s]=0 B_CP[$s]=0 B_CG[$s]=0 last[$s]=0 busy[$s]=0
+      BOARDS+=($s); B_TABS[$s]=0 B_IN[$s]=0 B_INU[$s]=0 B_RV[$s]=0 B_WK[$s]=0 B_SHELLS[$s]=0 last[$s]=0 busy[$s]=0
       B_NAME[$s]=${tn:-$s} B_ARMED[$s]=$arm B_ORDER[$s]=$ord
     fi
     [[ $shared == SIDEBAR ]] && HERE=$s
     [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]] || continue
     (( B_TABS[$s]++ ))
     mt_llm "$llm" "$cmd" "$lrun"
-    if [[ $REPLY == claude ]]; then (( B_CL[$s]++ )); elif [[ $REPLY == codex ]]; then (( B_CX[$s]++ )); elif [[ $REPLY == perplexity ]]; then (( B_CP[$s]++ )); elif [[ $REPLY == gemini ]]; then (( B_CG[$s]++ )); fi
+    [[ -n $REPLY ]] && B_LLM[$s.$REPLY]=$(( ${B_LLM[$s.$REPLY]:-0} + 1 ))
     p=1; [[ $pl == 1 ]] && p=2; [[ $pa == 1 && $wa == 1 ]] && p=3      # the tab used last decides which repository the bar shows
     (( p > ${dirp[$s]:-0} )) && { dirp[$s]=$p; B_DIR[$s]=$dir; }
     [[ $'\n'${B_DIRS[$s]}$'\n' == *$'\n'"$dir"$'\n'* ]] || B_DIRS[$s]+="${B_DIRS[$s]:+$'\n'}$dir"
-    if [[ $llm != (claude|codex|perplexity|gemini) ]]; then
-      case $cmd in claude|[0-9]*.[0-9]*) llm=claude ;; codex) llm=codex ;; gemini|agy) llm=gemini ;; *) llm="" ;; esac
+    if [[ $llm != $~MT_ANY ]]; then
+      case $cmd in claude|[0-9]*.[0-9]*) llm=claude ;; codex) llm=codex ;; gemini|agy) llm=gemini ;; grok) llm=grok ;; *) llm="" ;; esac
     fi
     ts=0
     if [[ -z $llm && $cmd == (zsh|bash|sh|fish) ]]; then      # plain shell: its terminal's last read/write

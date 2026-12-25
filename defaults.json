@@ -52,6 +52,14 @@
     "answers": "auto",
     "effort": ""
   },
+  "mistral": {
+    "model": "",
+    "effort": ""
+  },
+  "grok": {
+    "model": "",
+    "effort": ""
+  },
   "gemini": {
     "model": "",
     "effort": ""

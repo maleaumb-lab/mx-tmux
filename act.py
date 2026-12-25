@@ -242,7 +242,7 @@ def act(pane, lid, source="bar", auto=False):
 
 
 def width(text):
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" and not "\U0001CE1A" <= c <= "\U0001CE21" else 0 if unicodedata.combining(c) else 1 for c in text)
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" and not "\U0001CE1A" <= c <= "\U0001CE2F" else 0 if unicodedata.combining(c) else 1 for c in text)
 
 
 def dash(pane, row, col):

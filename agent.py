@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Hand a task to another model (Claude Code, ChatGPT/Codex, Perplexity) and bring its answer back.
 
-  agent.py run <claude|codex|perplexity|antigravity> [options] [brief]   brief as argument, or on stdin
+  agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek> [options] [brief]   brief as argument, or on stdin
       --dir DIR        folder the helper works in (default: current folder)
       --name TEXT      short label shown on the dashboard
       --mode MODE      auto (default: acts alone, each risky action goes through the model's own
@@ -9,7 +9,7 @@
       --bg             return at once; the answer is typed into the tab that started the helper
                        as soon as that tab is idle (use this from a Codex tab)
       --notify         macOS notification when the helper ends
-      --effort LEVEL   Perplexity and Antigravity only (default: settings perplexity.effort and gemini.effort, else the account's)
+      --effort LEVEL   questions only: Perplexity, Antigravity, Mistral, Grok (default: settings perplexity.effort and gemini.effort, else the account's)
       --timeout MIN    stop the helper after MIN minutes (default 60)
   agent.py wait <id>      block until the helper ends, print its answer
   agent.py result <id>    print the answer (or the current status)
@@ -34,8 +34,9 @@ import uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SELF = os.path.join(HERE, "agent.py")
-NAMES = {"claude": "Claude", "codex": "ChatGPT", "perplexity": "Perplexity", "gemini": "Antigravity"}
-SEARCH = ("perplexity", "gemini")      # they answer a question; they see no files and do no work here
+NAMES = {"claude": "Claude", "codex": "ChatGPT", "perplexity": "Perplexity", "gemini": "Antigravity", "mistral": "Mistral", "grok": "Grok",
+         "ollama": "Ollama", "deepseek": "DeepSeek"}
+SEARCH = ("perplexity", "gemini", "mistral", "grok", "ollama", "deepseek")      # they answer a question; they see no files and do no work here
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,20}")
 MAX_DEPTH = 3
 PASTE_MAX = 6000
@@ -89,7 +90,7 @@ def alive(meta):
 
 def wrap(meta, brief):
     if meta["llm"] in SEARCH:            # a question: the rules for a working agent would only mislead it
-        links = "\nSearch the web where facts matter, and end with the links you used.\n" if meta["llm"] == "gemini" else "\n"
+        links = "\nSearch the web where facts matter, and end with the links you used.\n" if meta["llm"] in ("gemini", "mistral", "grok") else "\n"
         return brief + links
     who = NAMES.get(meta.get("parent_llm"), "another agent")
     where = f" (tab {meta['parent_label']})" if meta.get("parent_label") else ""
@@ -117,7 +118,7 @@ def cmd_run(argv):
     if argv and argv[0] == "antigravity":
         argv[0] = "gemini"           # its id on the board; Antigravity is the name people see
     if not argv or argv[0] not in NAMES:
-        sys.exit("usage: agent.py run <claude|codex|perplexity|antigravity> [--effort LEVEL] [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
+        sys.exit("usage: agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek> [--effort LEVEL] [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
     llm, argv = argv[0], argv[1:]
     opt = {"dir": os.getcwd(), "name": "", "mode": "auto", "bg": False, "notify": False, "timeout": 60, "effort": ""}
     words = []
@@ -139,8 +140,8 @@ def cmd_run(argv):
         sys.exit("agent: empty brief")
     if opt["mode"] not in ("auto", "read", "full"):
         sys.exit("agent: --mode is auto, read or full")
-    if opt["effort"] and (llm not in SEARCH or not EFFORT.fullmatch(opt["effort"])):
-        sys.exit("agent: --effort is for perplexity and antigravity, one word")
+    if opt["effort"] and (llm not in ("perplexity", "gemini", "mistral", "grok") or not EFFORT.fullmatch(opt["effort"])):
+        sys.exit("agent: --effort is for perplexity, antigravity, mistral and grok, one word")
     try:
         opt["timeout"] = max(1, int(opt["timeout"]))
     except ValueError:
@@ -199,7 +200,7 @@ def cmd_run(argv):
 def child_command(meta):
     exe, mode = meta["exe"], meta["mode"]
     if meta["llm"] in SEARCH:
-        return [exe, "ask"] + (["--effort", meta["effort"]] if meta.get("effort") else []) + ["-"]
+        return [exe] + (["--as", "deepseek"] if meta["llm"] == "deepseek" else []) + ["ask"] + (["--effort", meta["effort"]] if meta.get("effort") else []) + ["-"]
     if meta["llm"] == "claude":
         perm = {"auto": "auto", "read": "plan", "full": "bypassPermissions"}[mode]
         return [exe, "-p", "--permission-mode", perm, "--output-format", "text"]

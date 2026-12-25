@@ -381,6 +381,10 @@ struct SessionsView: View {
             Text("Codex").tag("codex")
             Text("Perplexity").tag("perplexity")
             Text("Antigravity").tag("gemini")
+            Text("Mistral").tag("mistral")
+            Text("Grok").tag("grok")
+            Text("Ollama").tag("ollama")
+            Text("DeepSeek").tag("deepseek")
             Text("Shell").tag("shell")
         }
         .pickerStyle(.radioGroup)

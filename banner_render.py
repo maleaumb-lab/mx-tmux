@@ -4,7 +4,7 @@ Widths 30% / 35% / rest; the control board is never cut, the CRM side is cut fir
 import re, sys, unicodedata
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 def cw(ch):   # the logos (U+1CE1A..1CE21) take one column each, whatever this Python says
-    return 2 if unicodedata.east_asian_width(ch) in "WF" and not "\U0001CE1A" <= ch <= "\U0001CE21" else 0 if unicodedata.combining(ch) else 1
+    return 2 if unicodedata.east_asian_width(ch) in "WF" and not "\U0001CE1A" <= ch <= "\U0001CE2F" else 0 if unicodedata.combining(ch) else 1
 def vis(s):
     return sum(cw(c) for c in ANSI.sub("", s))
 def fit(s, w):

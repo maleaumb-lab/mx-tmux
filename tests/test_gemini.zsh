@@ -69,7 +69,7 @@ test_gemini_helper() {
 
 test_gemini_start_screen() {
   t_env; gem_env; trap t_teardown EXIT
-  tmux new-session -d -s big -x 90 -y 40 "$ROOT/gemini.py"; tmux new-session -d -s low -x 60 -y 14 "$ROOT/gemini.py"
+  tmux new-session -d -s big -x 90 -y 40 "'$ROOT/gemini.py'"; tmux new-session -d -s low -x 60 -y 14 "'$ROOT/gemini.py'"
   wait_for 5 shows big: 'How can I help you today?' && wait_for 5 shows low: '✦ Antigravity' || return 1
   tmux new-session -d -s film -x 60 -y 30 "MT_GEMINI_NAME=Gemini '$ROOT/gemini.py'"; wait_for 5 shows film: '✦ Gemini' || return 1
   sleep 0.5; local big="$(tmux capture-pane -p -t big:)" row n=0

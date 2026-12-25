@@ -7,7 +7,7 @@ R=${0:A:h}; ST=${MT_STATE:-$HOME/.config/tmux-board/state}
 S=${BOARD:-$(tmux display -p "#{session_name}" 2>/dev/null)}; S=${S:-board}
 what=$2
 can_suggest() {
-  [[ $1 == board || $(tmux display -p -t "$1" '#{?#{||:#{m/r:^(codex|perplexity|gemini)$,#{@llm}},#{==:#{pane_current_command},codex}},other,}') != other ]]   # only Claude leaves a transcript to name from
+  [[ $1 == board || $(tmux display -p -t "$1" '#{?#{||:#{m/r:^(codex|perplexity|gemini|mistral|grok|ollama|deepseek)$,#{@llm}},#{==:#{pane_current_command},codex}},other,}') != other ]]   # only Claude leaves a transcript to name from
 }
 case $1 in
   get)

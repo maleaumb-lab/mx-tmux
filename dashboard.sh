@@ -40,7 +40,7 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
              # wraps at " · " so no label is cut by the frame, and is cut to the rows left so the frame is never lost for it
   local w=$1 room=${2:-99} line it head grp n=0 plain; local -a items out
   local -a groups=(
-    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / Perplexity / Antigravity|✎ rename|+ new tab|⇱ own board|✕ close|⇱ ✕ click twice"
+    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / another AI|✎ rename|+ new tab|⇱ own board|✕ close|⇱ ✕ click twice"
     "Press Ctrl-b, then:|z zoom|d leave (boards stay)|1-9 board n|C panels box|G settings|L model look"
     "Type in a shell:|board add|board rm|board (come back)"
   )
@@ -59,13 +59,14 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
 }
 # ago <epoch> : AGO = "12s" / "5m" / "3h"; IDLE = "idle 1d 3h" once it is more than 24 h, else "" (no process started)
 ago() { local s=$(( EPOCHSECONDS - $1 )); mt_idle $s; IDLE=$REPLY; (( s < 60 )) && AGO="${s}s" || { (( s < 3600 )) && AGO="$((s/60))m" || AGO="$((s/3600))h"; }; }
+typeset -A PC TN   # per model: its colour, its tabs on every board
 colours() {  # one settings read for every colour, and only again when the settings change
   local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.input colours.review colours.working colours.highlight actions.enabled llm_look.enabled)}")
   ACT_ON=$v[5]   # the "✓ allow" / "▶ run" buttons (act.py)
   IN=$'\e[48;'"$(mt_sgr "$v[1]" '5;160');38;5;231;1m"; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
   GRN=$'\e[38;'"$(mt_sgr "$v[3]" '5;41')m"; HL=$(mt_sgr "$v[4]" '5;220')
-  PCL="" PCX="" PCP="" PCG=""   # model look: the provider word of a row in its product's colour
-  [[ $v[6] == true ]] && { PCL=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[claude.acc]" '5;173')m"; PCX=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[codex.acc]" '5;255')m"; PCP=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[perplexity.acc]" '5;44')m"; PCG=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[gemini.acc]" '5;69')m"; }
+  PC=()   # model look: the provider word of a row in its product's colour
+  local m; [[ $v[6] == true ]] && for m in $MT_LLMS; do PC[$m]=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[$m.acc]" '5;255')m"; done; true
 }
 OKB=$'\e[48;5;28;38;5;231;1m'; ACT_ON=true; NBTN=$'\e[48;5;238;38;5;231;1m'; lastmap=$'\x00'
 # machine: CPU = share of all cores in use (ps, about 25 ms), GPU = Apple GPU "Device Utilization %" (ioreg, no sudo).
@@ -79,10 +80,9 @@ machine() {
   load=$(/usr/sbin/sysctl -n vm.loadavg | awk '{print $2}'); batt=$(pmset -g batt | grep -o '[0-9]*%' | head -1)
   MACH="CPU ${cpu:-?}%${gpu:+ · GPU ${gpu}%} · Load ${load} · Batt ${batt}"
 }
-totals() {   # Claude tabs, ChatGPT tabs, Perplexity and Gemini tabs (when there are any), tabs at work
-  REPLY="${G}all boards${N} ${PCL}${MT_LOOK[claude.mark]:-✻}${tc}${N} ${PCX}${MT_LOOK[codex.mark]:->_}${tx}${N}"
-  (( tp )) && REPLY+=" ${PCP}${MT_LOOK[perplexity.mark]:-◈}${tp}${N}"
-  (( tg )) && REPLY+=" ${PCG}${MT_LOOK[gemini.mark]:-✦}${tg}${N}"
+totals() {   # tabs per model (Claude and ChatGPT always, the others when there are any), tabs at work
+  local m; REPLY="${G}all boards${N}"
+  for m in $MT_LLMS; do [[ $m == (claude|codex) || -n $TN[$m] ]] && REPLY+=" ${PC[$m]}${MT_LOOK[$m.mark]}${TN[$m]:-0}${N}"; done
   REPLY+=" ${GRN}●${tw}${N}"
 }
 SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""; lastkey=""; sep=$'\x1f'
@@ -94,12 +94,13 @@ while true; do
   IFS=$sep read -r S layout tn wl <<< "$(tmux display -p -t "$TMUX_PANE" "#{session_name}$sep#{@layout}$sep#{@task_name}$sep#{window_layout}" 2>/dev/null)"
   [[ -n $S ]] || { sleep 2; continue; }
   [[ -n $MT_TICK_LOG ]] && print -r -- "tick $EPOCHSECONDS $S" >> "$MT_TICK_LOG"   # tests only
-  rows=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; tc=0; tx=0; tp=0; tg=0; tw=0
+  rows=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; TN=(); tw=0
   while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow; do
     if [[ $ses == board* ]]; then
       [[ $pst == working ]] && anyw=1
       if [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]]; then   # totals over every board: Claude tabs, ChatGPT tabs, tabs at work
-        case $llm in claude) ((tc++)) ;; codex) ((tx++)) ;; perplexity) ((tp++)) ;; gemini) ((tg++)) ;; *) case $cmd in claude|[0-9]*.[0-9]*) ((tc++)) ;; codex) ((tx++)) ;; gemini|agy) ((tg++)) ;; esac ;; esac
+        t=$llm; [[ $t == $~MT_ANY ]] || case $cmd in claude|[0-9]*.[0-9]*) t=claude ;; codex) t=codex ;; gemini|agy) t=gemini ;; grok) t=grok ;; *) t="" ;; esac
+        [[ -n $t ]] && TN[$t]=$(( ${TN[$t]:-0} + 1 ))
         [[ $pst == working ]] && ((tw++))
       fi
       (( sact > lastact )) && lastact=$sact
@@ -110,11 +111,12 @@ while true; do
     [[ $lab == DASHBOARD || $lab == SIDEBAR || $lab == NOTE || -z $lab || -n $slot ]] && continue   # the boards bar, and the slots of live panes that are elsewhere
     mark=" "; [[ $act == 1 ]] && mark="${Y}▶${N}"
     f="$SD/${id#%}"; st=""; ts=""; note=""
-    if [[ $llm != (claude|codex|perplexity|gemini) ]]; then
+    if [[ $llm != $~MT_ANY ]]; then
       case $cmd in
         claude|[0-9]*.[0-9]*) llm=claude ;;
         codex) llm=codex ;;
         gemini|agy) llm=gemini ;;
+        grok) llm=grok ;;
         *) llm="" ;;
       esac
     fi
@@ -124,13 +126,14 @@ while true; do
       [[ -n $local_context ]] && local_context="${local_context}%" || local_context="n/a"
       local_context="ctx $local_context"
       case $llm in
-        codex) provider=Codex; pcol=$PCX; codex_status+=("$f.status.json") ;;
-        perplexity) provider=Perplexity; pcol=$PCP   # what this tab used of the plan, instead of the context
+        claude) provider=Claude ;;
+        codex) provider=Codex; codex_status+=("$f.status.json") ;;
+        perplexity) provider=Perplexity   # what this tab used of the plan, instead of the context
           local_context=$(jq -r '.credits | select(type == "number")' "$f.status.json" 2>/dev/null)
           [[ -n $local_context ]] && local_context+=" cr" ;;
-        gemini) provider=$MT_LOOK[gemini.name]; pcol=$PCG; local_context="" ;;
-        *) provider=Claude; pcol=$PCL ;;
+        *) provider=$MT_LOOK[$llm.name]; local_context="" ;;
       esac
+      pcol=$PC[$llm]
     fi
     if [[ -z $provider && $cmd == (zsh|bash|sh|fish) ]]; then
       [[ -e $f || -e $f.status.json ]] && rm -f "$f" "$f.status.json" 2>/dev/null
@@ -158,7 +161,7 @@ while true; do
         elif [[ $st == input || $ack != 1 || $lkind == git ]]; then under="${G}${ltext}${N}"; fi
       fi
     else
-      if [[ $llm == gemini ]]; then line="${G}○ open${N}"   # an agy started by hand: the board knows it runs, not what it does
+      if [[ $llm == (gemini|grok) ]]; then line="${G}○ open${N}"   # an agy or grok started by hand: the board knows it runs, not what it does
       elif [[ -n $provider ]]; then line="${G}○ starting${N}"
       else line="${G}○ ${cmd}${N}"; fi
     fi

@@ -1,14 +1,16 @@
 #!/bin/zsh
-# llm.sh start <pane> [claude|codex|perplexity|gemini|shell] (omitted: use the default)
-# llm.sh bin <claude|codex|perplexity|gemini> full path of that CLI (also used by agent.py); Perplexity and Gemini are our own chats, pplx.py and gemini.py
+# llm.sh start <pane> [model|shell] (omitted: use the default)
+# llm.sh bin <model>   full path of its CLI (also used by agent.py). Models: MT_LLMS in mt.zsh; all but Claude and Codex are our own chats
 D=${0:A:h}
+source "$D/mt.zsh"
 
 binary() {
   if [[ $1 == claude ]]; then
     local candidate=${MT_CLAUDE_BIN:-$HOME/.local/bin/claude}
     if [[ -x $candidate ]]; then print -r -- "$candidate"; else whence -p claude; fi
   elif [[ $1 == perplexity ]]; then print -r -- "$D/pplx.py"
-  elif [[ $1 == gemini ]]; then print -r -- "$D/gemini.py"
+  elif [[ $1 == (gemini|mistral|grok) ]]; then print -r -- "$D/$1.py"
+  elif [[ $1 == (ollama|deepseek) ]]; then print -r -- "$D/ollama_tab.py"
   else
     local candidate=${MT_CODEX_BIN:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex}
     if [[ -n $MT_CODEX_BIN && -x $candidate ]]; then print -r -- "$candidate"
@@ -27,7 +29,7 @@ start() {
   [[ $pane == '%'[0-9]## ]] || return 2
   if [[ -z $llm ]]; then
     llm=$("$D/settings.sh" get llm.default) || return
-    [[ $llm == (claude|codex|perplexity|gemini) ]] || llm=shell
+    [[ $llm == $~MT_ANY ]] || llm=shell
   fi
   tmux wait-for -L "mt-launch-$pane" || return
   {
@@ -38,7 +40,7 @@ start() {
     fi
     case $llm in
       shell) tmux set -p -t "$pane" @llm shell; return ;;
-      claude|codex|perplexity|gemini) ;;
+      $~MT_ANY) ;;
       *) return 2 ;;
     esac
     bin=$(binary "$llm")
@@ -78,7 +80,8 @@ run_llm() {
       # The CLI queues SessionStart until the first prompt in a fresh tab.
       print -r -- '{"hook_event_name":"SessionStart"}' | "$D/codex-hook.py"
     fi
-    [[ $llm == (perplexity|gemini) ]] && trap : INT   # Ctrl-C stops the answer, not this script around it
+    [[ $llm == deepseek ]] && args=(--as deepseek)
+    (( ${MT_CHATS[(Ie)$llm]} )) && trap : INT   # Ctrl-C stops the answer, not this script around it
     "$bin" "${args[@]}"
   } always {
     if [[ $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]]; then
@@ -94,5 +97,5 @@ case $1 in
   start) start "$2" "$3" ;;
   run) run_llm "$2" "$3" "$4" ;;
   bin) binary "$2" ;;
-  *) print -u2 'usage: llm.sh start <pane> [claude|codex|perplexity|gemini|shell]'; exit 2 ;;
+  *) print -u2 'usage: llm.sh start <pane> [model|shell]'; exit 2 ;;
 esac
