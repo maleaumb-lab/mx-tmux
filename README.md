@@ -2,9 +2,9 @@
 
 Run several Claude Code and Codex sessions side by side in tmux, and see which one needs your input. Free and open source (MIT).
 
-[![MX Tmux: Claude Code, Perplexity and Codex side by side in tmux, above a dashboard](docs/mx-tmux-board.png)](https://youtu.be/dXy-lKFpoyc)
+[![MX Tmux: Claude Code, Perplexity and Codex side by side in tmux, above a dashboard](docs/mx-tmux-board.png)](https://youtu.be/k2gadxaTK1k)
 
-**[▶ Watch the one-minute film on YouTube](https://youtu.be/dXy-lKFpoyc)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
+**[▶ Watch the one-minute film on YouTube](https://youtu.be/k2gadxaTK1k)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
 
 The picture shows the **Banner** layout, with the dashboard at the bottom: click **Settings** on the dashboard, then **Layout**.
 
