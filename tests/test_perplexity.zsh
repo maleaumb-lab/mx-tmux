@@ -1,8 +1,12 @@
-# Perplexity: the chat tab (▷), the helper (agent.py run perplexity) and its look; Gemini's start. A stand-in for Perplexity's
+# Perplexity: the chat tab (▷), the helper (agent.py run perplexity), its look, its two ways (app, browser). A stand-in for Perplexity's
 # app, isolated tmux server: never the real app, never the owner's account.
 pplx_env() {  # after t_env ; $1 = out: not signed in
   export FAKE_PPLX=$TMUX_TMPDIR/pplx MT_PPLX_BIN="$ROOT/tests/fake_pplx.py"
-  mkdir -p $FAKE_PPLX; [[ $1 == out ]] || : > $FAKE_PPLX/signed_in
+  export MT_OPEN=$FAKE_PPLX/open MT_PASTE=$FAKE_PPLX/paste MT_COPY=$FAKE_PPLX/copy   # never the real browser or clipboard
+  mkdir -p $FAKE_PPLX; print 'old clipboard' > $FAKE_PPLX/clip
+  print -r -- $'#!/bin/sh\nprintf "%s\\n" "$1" >> "'$FAKE_PPLX'/opened"' > $MT_OPEN; print -r -- $'#!/bin/sh\ncat "'$FAKE_PPLX'/clip"' > $MT_PASTE
+  print -r -- $'#!/bin/sh\ncat > "'$FAKE_PPLX'/clip"' > $MT_COPY; chmod +x $MT_OPEN $MT_PASTE $MT_COPY
+  [[ $1 == out ]] || : > $FAKE_PPLX/signed_in
 }
 pplx_down() { t_teardown; }
 opt() { tmux show -pv -t "$1" "$2" 2>/dev/null; }
@@ -36,33 +40,98 @@ test_pplx_errors_are_plain_and_fail() {
   out=$("$ROOT/pplx.py" ask 'cut short' 2>&1) && return 1
   assert_has "$out" 'before the answer was complete' 'cut stream is not a success' || return 1
   out=$("$ROOT/pplx.py" ask 'broke' 2>&1) && return 1
-  assert_has "$out" 'used up' 'no credits left' || return 1
+  assert_has "$out" 'no board is open' 'no credits left: on to the browser' || return 1
   out=$("$ROOT/pplx.py" ask 'which city' 2>&1) && return 1
   assert_has "$out" 'Paris or Rome? (Paris / Rome)' 'its question is passed on' || return 1
   out=$("$ROOT/pplx.py" ask --effort 'x;y' hello 2>&1) && return 1
   assert_has "$out" 'effort' 'odd effort' || return 1
+  "$ROOT/settings.sh" set perplexity.answers '"app"'
   rm $FAKE_PPLX/signed_in; out=$("$ROOT/pplx.py" ask hello 2>&1) && return 1
   assert_has "$out" 'not signed in' 'signed out' || return 1
   out=$(MT_PPLX_BIN=/nonexistent "$ROOT/pplx.py" ask hello 2>&1) && return 1
-  assert_has "$out" 'not set up' 'no app'
+  assert_has "$out" 'not installed' 'no app' || return 1
+  "$ROOT/settings.sh" set perplexity.answers '"auto"'
+  out=$("$ROOT/pplx.py" ask hello 2>&1) && return 1
+  assert_has "$out" 'no board is open' 'the browser way needs the user'
 }
 
-test_pplx_first_start_signs_in_the_account_only() {
+test_pplx_browser_way_waits_for_the_copy() {   # no app, or a plan without Computer usage
+  t_env; pplx_env; : > $FAKE_PPLX/no_usage; trap pplx_down EXIT; t_board
+  local p=$(pid_of T1)
+  "$ROOT/llm.sh" start $p perplexity || return 1
+  wait_for 6 shows $p 'has no Computer usage' && wait_for 2 is_state $p ready || { tmux capture-pane -p -t $p; return 1; }
+  sleep 0.3; say $p 'weather in Rome & Oslo?'
+  wait_for 5 is_state $p input || { tmux capture-pane -p -t $p; return 1; }
+  wait_for 3 test -s $FAKE_PPLX/opened
+  assert_eq "$(<$FAKE_PPLX/opened)" 'https://www.perplexity.ai/search?q=weather%20in%20Rome%20%26%20Oslo%3F' 'opened once, escaped' || return 1
+  sleep 0.3; tmux send-keys -t $p Enter; wait_for 3 shows $p 'Nothing new on the clipboard' || return 1
+  shows $p 'old clipboard' && { print 'showed what was on the clipboard before'; return 1; }
+  print 'Sunny in both [1]' > $FAKE_PPLX/clip; tmux send-keys -t $p Enter
+  wait_for 4 is_state $p review && shows $p 'Sunny in both [1]' && shows $p 'copied from your browser' || { tmux capture-pane -p -t $p; return 1; }
+  [[ ! -e $FAKE_PPLX/requests ]] || { print 'used the app without credits'; return 1; }
+  say $p 'second'; wait_for 4 is_state $p input; tmux send-keys -t $p C-c; wait_for 4 is_state $p ready || return 1
+  assert_eq "$(opt $p @llm)" perplexity 'Ctrl-C keeps the tab'
+}
+
+test_pplx_app_out_of_credits_goes_on_in_the_browser() {
+  t_env; pplx_env; trap pplx_down EXIT; t_board
+  local p=$(pid_of T1)
+  "$ROOT/llm.sh" start $p perplexity; wait_for 6 shows $p 'Your Pro subscription' || return 1
+  sleep 0.3; say $p 'broke'; wait_for 6 is_state $p input && shows $p 'goes on through your browser' || { tmux capture-pane -p -t $p; return 1; }
+  wait_for 3 test -s $FAKE_PPLX/opened
+  assert_has "$(<$FAKE_PPLX/opened)" 'q=broke' 'same question in the browser'
+}
+
+test_pplx_helper_asks_through_a_window_on_the_board() {
+  t_env; pplx_env; : > $FAKE_PPLX/no_usage; trap pplx_down EXIT; t_board
+  /usr/bin/python3 -I - "$ROOT" "$FAKE_PPLX" <<'PYTHON'
+import fcntl, os, pty, select, struct, subprocess, sys, termios, time
+root, d = sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 61, 202, 0, 0))
+    os.environ["TERM"] = "xterm-256color"
+    os.execvp("tmux", ["tmux", "attach", "-t", "board"])
+def read(wanted, secs=6):
+    out, end = b"", time.monotonic() + secs
+    while time.monotonic() < end:
+        if select.select([fd], [], [], 0.05)[0]:
+            try: out += os.read(fd, 65536)
+            except OSError: break
+            if wanted and wanted in out: return True
+    return not wanted
+def key(k): time.sleep(0.3); os.write(fd, k)
+def step(wanted):
+    if not read(wanted): sys.exit(f"window: no {wanted}")
+try:
+    read(b"", 1.0)
+    run = subprocess.Popen([root + "/agent.py", "run", "perplexity", "price of tea"], stdout=subprocess.PIPE, text=True)
+    step(b"price of tea"); assert not os.path.exists(d + "/opened"), "opened the browser before the yes"
+    key(b"\r"); step(b"I clicked Copy")
+    assert "price%20of%20tea" in open(d + "/opened").read()
+    key(b"\r"); step(b"Nothing new")
+    open(d + "/clip", "w").write("Tea costs 4 [1]"); key(b"\r"); step(b"Tea costs 4"); key(b"\r")
+    out = run.communicate(timeout=20)[0]
+    assert run.returncode == 0 and "Tea costs 4 [1]" in out, out
+    run = subprocess.Popen([root + "/agent.py", "run", "perplexity", "second one"], stdout=subprocess.PIPE, text=True)
+    step(b"second one"); key(b"n\r"); out = run.communicate(timeout=20)[0]
+    assert run.returncode and "was closed" in out, out
+finally:
+    os.close(fd); os.waitpid(pid, 0)
+PYTHON
+}
+
+test_pplx_app_signs_in_the_account_only_and_can_switch() {
   t_env; pplx_env out; trap pplx_down EXIT; t_board
   local p=$(pid_of T1)
   "$ROOT/llm.sh" start $p perplexity || return 1
-  wait_for 6 shows $p 'Your Pro subscription' || { tmux capture-pane -p -t $p; return 1; }
+  wait_for 6 shows $p 'ordinary searches' || { tmux capture-pane -p -t $p; return 1; }
+  sleep 0.3; say $p '/app'; wait_for 6 shows $p 'Your Pro subscription (me@example.org)' || { tmux capture-pane -p -t $p; return 1; }
   assert_eq "$(grep '^login' $FAKE_PPLX/calls)" 'login --account-only' 'this Mac is never connected' || return 1
-  say $p '/quit'; wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]" || return 1
-  : > $FAKE_PPLX/no_access; tmux send-keys -t $p clear Enter; sleep 0.3; tmux clear-history -t $p
-  "$ROOT/llm.sh" start $p perplexity; wait_for 6 shows $p 'me@example.org has no Perplexity plan' || { tmux capture-pane -p -t $p; return 1; }
-  tmux send-keys -t $p Enter; wait_for 6 shows $p 'Your Pro subscription (me@example.org)' || { tmux capture-pane -p -t $p; return 1; }
-  assert_eq "$(grep -A1 '^logout' $FAKE_PPLX/calls)" $'logout --account-only\nlogin --account-only' 'signed out of the wrong account first' || return 1
-  say $p '/quit'
-  wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]" || return 1
-  tmux set-environment -g MT_PPLX_BIN /nonexistent; say $p 'export MT_PPLX_BIN=/nonexistent'; "$ROOT/llm.sh" start $p perplexity
-  wait_for 6 shows $p 'install it now' || return 1
-  tmux send-keys -t $p C-c; wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]"   # Ctrl-C installs nothing
+  : > $FAKE_PPLX/no_access; say $p '/browser'; sleep 0.5; say $p '/app'; wait_for 6 shows $p 'answers stay' || { tmux capture-pane -p -t $p; return 1; }
+  sleep 0.3; say $p '/login'; wait_for 6 shows $p '2. Come back here' || return 1
+  tmux clear-history -t $p; tmux send-keys -t $p Enter; sleep 1.5
+  assert_eq "$(grep -A1 '^logout' $FAKE_PPLX/calls)" $'logout --account-only\nlogin --account-only' 'signed out of the wrong account first'
 }
 
 test_pplx_tab_chat_states_follow_up_and_back_to_shell() {
@@ -165,22 +234,8 @@ test_logos_replace_the_marks_when_the_font_is_there() {
   assert_not_has "$(title $b)" '>_' 'no old mark left' || return 1
   assert_has "$(title $a)" '#[fg=#d97757] ' 'logo in its own colour' && assert_not_has "$(title $a)" 'bg=#d97757' 'no box around it' || return 1
   local d="$(tmux capture-pane -pt $(pid_of DASHBOARD))"
-  assert_has "$d" $'\U1CE1A\U1CE1B'1 'dashboard count' && assert_has "$d" 'T4 Gemini ○ open' 'gemini row' || return 1
-  "$ROOT/llm.sh" bin perplexity >/dev/null && ! MT_GEMINI_BIN=no-such-gemini "$ROOT/llm.sh" bin gemini >/dev/null
-}
-
-test_gemini_missing_offers_the_install_and_starts() {
-  t_env; trap t_teardown EXIT; export MT_GEMINI_BIN=$TMUX_TMPDIR/agy MT_GEMINI_INSTALLER=$TMUX_TMPDIR/inst.sh; t_board
-  local p=$(pid_of T1)
-  print -r -- "print '#!/bin/sh\necho AGY RUNS; sleep 30' > $MT_GEMINI_BIN; chmod +x $MT_GEMINI_BIN" | sed 's/^print/printf/' > $MT_GEMINI_INSTALLER
-  "$ROOT/llm.sh" start $p gemini || { print 'start failed'; return 1; }
-  wait_for 5 shows $p 'install it now' || { tmux capture-pane -p -t $p; return 1; }
-  say $p n; wait_for 4 eval "[[ \$(opt $p @llm) == shell ]]" || return 1
-  [[ ! -e $MT_GEMINI_BIN ]] || { print 'installed without a yes'; return 1; }
-  "$ROOT/llm.sh" start $p gemini; sleep 1; tmux send-keys -t $p Enter
-  wait_for 5 shows $p 'AGY RUNS' || { tmux capture-pane -p -t $p; return 1; }
-  assert_eq "$(opt $p @llm)" gemini tag || return 1
-  assert_has "$(tmux list-keys -T root MouseDown1Control0)" 'gemini || true' 'a refused start shows no raw error'
+  assert_has "$d" $'\U1CE1A\U1CE1B'1 'dashboard count' && assert_has "$d" 'T4 Antigravity ○ open' 'gemini row' || return 1
+  "$ROOT/llm.sh" bin perplexity >/dev/null && "$ROOT/llm.sh" bin gemini >/dev/null
 }
 
 test_logo_characters_count_one_column_each() {   # Python 3.9 calls them wide; the terminal draws each in one column

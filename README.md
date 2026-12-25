@@ -100,24 +100,29 @@ When a tab's state **changes** to *needs input* or *review*, `mt_state.put()` st
 
 ## Multi-LLM tabs
 
-Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, **Perplexity**, **Gemini** (when Google's `gemini` CLI is installed), or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
+Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, **Perplexity**, **Antigravity** (Google's Gemini), or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
 
 On first launch, use Codex’s `/hooks` command to review and trust the MultitaskTmux hooks. The launcher registers them for that Codex invocation. It looks for `codex` on PATH and in the ChatGPT and Codex app bundles. Set `MT_CODEX_BIN` to an absolute executable path for another installation.
 
-Both layouts show the provider, state, and context per LLM tab. Claude usage comes from its status line. Codex usage and context come from the latest token snapshots available to its turn-completion hook. Codex context is the latest reported turn token count as a fraction of the reported context window. Missing context and unavailable or expired Codex quota windows show `n/a`. Claude name suggestions are hidden in Codex and Perplexity tabs.
+Both layouts show the provider, state, and context per LLM tab. Claude usage comes from its status line. Codex usage and context come from the latest token snapshots available to its turn-completion hook. Codex context is the latest reported turn token count as a fraction of the reported context window. Missing context and unavailable or expired Codex quota windows show `n/a`. Claude name suggestions are hidden in Codex, Perplexity and Antigravity tabs.
 
 ### Perplexity
-A Perplexity tab (`pplx.py`) answers questions from the web and lists its sources, on **your Perplexity subscription**: no API key.
+A Perplexity tab (`pplx.py`) answers questions from the web, on **your own Perplexity account**: no API key. There are two ways, and the tab picks the one your plan allows:
 
-- **Set-up**: it goes through [Perplexity's own command-line app](https://github.com/perplexityai/perplexity) (Pro, Max or Enterprise). The first ▷ Perplexity offers to install it, then opens the browser to sign in. Only your account is signed in; this Mac is not connected, so Perplexity cannot read files or run commands on it.
-- **What it uses**: every question is a Perplexity *Computer* session in Perplexity's cloud, which counts against the plan's Computer usage and credits (an ordinary search on perplexity.ai does not). The credits Perplexity reports are shown under each answer and in the dashboard row. `/usage` shows what is left. Extra credits are only bought automatically if you turned that on in your Perplexity account.
-- **Approvals**: when a session wants to do something that needs your approval, the tab declines it. When it asks a question, type the answer.
-- **In the tab**: type a question, or paste one (several lines stay one question). Follow-ups keep the conversation. `/new`, `/effort [level]`, `/usage`, `/login` (another account), `/quit`; Ctrl-C stops an answer. The session is also on perplexity.ai, at the link under the answer.
-- **Effort**: `/effort` lists Perplexity's levels. Default for new conversations: your account's, or `settings.sh set perplexity.effort '"<level>"'`.
-- **Start screen**: the Perplexity logo drawn in dots, when the tab is tall enough (`app/logos/build_art.py`).
+- **Through your browser** (any plan, nothing to install): the question opens on perplexity.ai as an ordinary search. Click **Copy** under the answer and press Enter in the tab: the answer is there, and the board knows it. The page itself is never read by the board; Perplexity's terms do not allow that. Every question starts a new search.
+- **Through [Perplexity's own app](https://github.com/perplexityai/perplexity)**: automatic, with sources and follow-ups. Every question is a *Computer* session in Perplexity's cloud and uses the plan's Computer usage or credits; free and promotional plans have none. `/app` installs it and signs in. Only your account is signed in: this Mac is not connected, so Perplexity cannot read files or run commands on it. What needs your approval is declined.
+- `/browser` and `/app` change the way for this tab; `settings.sh set perplexity.answers '"browser"'` (or `"app"`, `"auto"`) for all.
+- **In the tab**: type a question, or paste one (several lines stay one question). `/new`, `/login` (another account), `/usage`, `/effort [level]`, `/quit`; Ctrl-C stops an answer.
 
-### Gemini
-▷ Gemini starts Google's `agy` ([Antigravity CLI](https://antigravity.google/docs/cli)), which replaced Gemini CLI for personal Google accounts in June 2026. If it is missing, the tab offers to install it; it then signs in with your Google account. An installed `gemini` is used when there is no `agy`. The board shows that it is open, not what it is doing.
+### Antigravity (Google's Gemini)
+An Antigravity tab (`gemini.py`) answers questions and searches the web on **your Google account**: no API key. It goes through Google's `agy` ([Antigravity CLI](https://antigravity.google/docs/cli)), which replaced Gemini CLI for personal accounts in June 2026; the first ▷ Antigravity offers to install it and signs you in.
+
+- `agy` can work on your Mac, so every question here runs with commands, files and connected tools denied: it can search and read the web, nothing else. It never uses paid AI credits.
+- `/open` starts Google's full app in the tab, which can also work on files and asks before it does.
+- `/new`, `/model [name]`, `/effort <level>`, `/usage`, `/login`, `/quit`; Ctrl-C stops an answer. Defaults: settings `gemini.model` and `gemini.effort`.
+- Google uses these conversations to improve its products unless you turn that off in `agy` (`/config`, Enable Telemetry). Do not send it confidential data.
+
+Both start screens show the logo drawn in dots when the tab is tall enough (`app/logos/build_art.py`).
 
 ### Model look
 Each tab wears the look of what it runs, so you can tell Claude from ChatGPT without reading:
@@ -127,7 +132,7 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 | Claude Code | `✻` on terracotta `#d97757` (`✻ Claude` in a tab 80+ columns wide) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | `✻n` |
 | ChatGPT (Codex) | `>_` black on white (`>_ ChatGPT` when wide) | near black `#131619`, neutral text `#ececec` | `Codex` in white | `>_n` |
 | Perplexity | `◈` on turquoise `#20b8cd` (`◈ Perplexity` when wide) | your Terminal colours | `Perplexity` in turquoise | `◈n` |
-| Gemini | `✦` white on blue `#3b6fe0` | your Terminal colours | `Gemini ○ open` (no hooks: the board cannot tell what it is doing) | `✦n` |
+| Antigravity | `✦` white on blue `#3b6fe0` | your Terminal colours | `Antigravity ○ open` (no hooks: the board cannot tell what it is doing) | `✦n` |
 | Shell | nothing | your Terminal colours | as before | nothing |
 
 - **Real logos**: `build-app.sh` installs a tiny font, `app/logos/MXTmuxLogos.ttf`, in `~/Library/Fonts`. With it the marks in this table become the logos of Claude, ChatGPT Codex, Gemini and Perplexity, two characters wide, each in its own colour and without a box. Without it (delete the file, then `settings.sh apply`) the marks stay. The logos are trademarks of their owners; they only name what a tab runs. MX Tmux is not affiliated with them.
@@ -141,14 +146,14 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 ## Hand a task to another model (Claude, ChatGPT, Perplexity)
 Ask a Claude tab to "hand this to ChatGPT", or a Codex tab to "hand this to Claude": each has a skill for it (`./install-skills.sh` installs them: `chatgpt-agent` for Claude Code, `claude-agent` for Codex). Both call one script:
 
-`agent.py run <claude|codex|perplexity> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
+`agent.py run <claude|codex|perplexity|antigravity> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
 
 - The helper runs in its own detached tmux session `agent-<id>` (watch it: `tmux attach -t agent-<id>`). It never changes the state of the tab that asked.
 - **The answer comes back by itself.** Claude runs the command in the background and is woken up with the answer. A Codex tab uses `--bg`: the answer is typed into that tab as soon as it is idle (never into a permission prompt, never into a plain shell).
 - The helper is told to follow the whole brief, closing steps included (notify, start another agent, deploy), and to name any step it could not do. Helpers can start helpers (3 levels at most).
 - `--mode auto` (default): the helper acts alone and risky actions go through its own model's automatic review. `read` = read-only. `full` = no checks.
 - The dashboard shows one `↳ helper` row per running helper, and for 10 minutes after it ends.
-- **Perplexity as a researcher**: ask a Claude or Codex tab to "ask Perplexity ..." (skill `perplexity-agent`): `agent.py run perplexity [--effort LEVEL] "<question>"`. It gets the question as written and returns the answer, its links and the credits it used. `--dir` and `--mode` mean nothing to it, and it cannot start helpers.
+- **Perplexity and Antigravity as researchers**: ask a Claude or Codex tab to "ask Antigravity ..." or "ask Perplexity ..." (skills `antigravity-agent`, `perplexity-agent`): `agent.py run antigravity "<question>"`. They get the question as written and return the answer. Antigravity answers by itself. Perplexity does too when its app can be used; otherwise a window on the board opens the question in your browser and takes the answer you copy. `--dir` and `--mode` mean nothing to them, and they cannot start helpers.
 - `agent.py list | result <id> | wait <id> | stop <id>`. Brief, answer and log are kept in `state/agents/<id>/`.
 
 ## File viewer (show a PDF, an image, a page; answer from the window)
@@ -187,7 +192,7 @@ An agent that produced a file, or you from any tab, runs:
 | `style.sh` | borders, state badges, `Ctrl-b C` binding |
 | `dashboard.sh` | the one dashboard: per-pane state, counts, load, for the board it is on (works it out every tick; 2 s while something works or you were active in the last minute, else 5 s) |
 | `llm.sh` | starts Claude Code, Codex, Perplexity, or a shell from the title bar or a new tab |
-| `pplx.py` | the Perplexity chat tab, `pplx.py ask` (one question) and `pplx.py status` (signed in?) |
+| `pplx.py`, `gemini.py`, `webchat.py` | the Perplexity and Antigravity chat tabs, `ask` (one question), `status`; `webchat.py` is what they share |
 | `preview.sh`, `preview/` | throwaway board from this checkout on its own tmux server (mock Claude / ChatGPT screens, real ones through ▷); `capture.sh` + `crop.py` write `docs/llm-look/` |
 | `agent.py`, `skills/`, `install-skills.sh` | hand a task to the other model and bring its answer back; the skills that teach Claude Code and Codex to use it and the file viewer |
 | `view.py` | file viewer: local on-demand server, one window per file that follows its tab, feedback typed into the tab that opened it (`state/view/`) |

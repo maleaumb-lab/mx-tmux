@@ -44,6 +44,9 @@ elif argv == ["--json", "account", "status"]:
     print(json.dumps({"signed_in": signed, "email": "me@example.org" if signed else None, "capabilities": {"plan": {"tier": "Pro" if signed else None}, "computer": {
         "allowed": signed and not os.path.exists(os.path.join(DIR, "no_access"))}}}))
     sys.exit(0 if signed else 3)
+elif argv == ["--json", "computer", "usage"]:
+    none = os.path.exists(os.path.join(DIR, "no_usage"))
+    print(json.dumps({"balance": {"kind": "credits", "credits": -1.24 if none else 50.0, "pool_depleted": False}, "included": None}))
 elif argv[:2] == ["computer", "exec"]:
     if not signed:
         fail(3, "sign_in_required", "not signed in: run perplexity login first")

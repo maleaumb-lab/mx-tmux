@@ -43,7 +43,7 @@ typeset -gA MT_LOOK=(
   claude.acc '#d97757' claude.ink '#1f1a17' claude.bg 'default' claude.fg 'default' claude.mark '✻'  claude.name 'Claude'
   codex.acc  'colour255' codex.ink 'colour16' codex.bg  '#131619' codex.fg  '#ececec' codex.mark  '>_' codex.name  'ChatGPT'
   perplexity.acc '#20b8cd' perplexity.ink '#08191c' perplexity.bg 'default' perplexity.fg 'default' perplexity.mark '◈' perplexity.name 'Perplexity'
-  gemini.acc '#3b6fe0' gemini.ink 'colour231' gemini.bg 'default' gemini.fg 'default' gemini.mark '✦' gemini.name 'Gemini'
+  gemini.acc '#3b6fe0' gemini.ink 'colour231' gemini.bg 'default' gemini.fg 'default' gemini.mark '✦' gemini.name "${MT_GEMINI_NAME:-Antigravity}"   # MT_GEMINI_NAME=Gemini: for films and screenshots
 )
 # The real logos, two characters each, when their font is installed (app/logos, installed by build-app.sh). Without it the
 # plain marks above: these characters would show as empty boxes. MT_LOGOS=0|1 decides instead of the font file (tests).
@@ -64,7 +64,7 @@ mt_look_on() {  # mt_look_on claude|codex|perplexity|gemini : the same rule as a
   local byname='#{==:#{pane_current_command},codex}'
   [[ $1 == claude ]] && byname='#{m/r:^(claude|[0-9]+[.][0-9]+.*)$,#{pane_current_command}}'
   [[ $1 == gemini ]] && byname='#{m/r:^(gemini|agy)$,#{pane_current_command}}'
-  [[ $1 == perplexity ]] && byname=0   # a Python program: only its tag tells
+  [[ $1 == perplexity ]] && byname=0   # a Python program (like our Gemini chat): only its tag tells
   print -r -- "#{&&:#{==:#{@shared},},#{?#{m/r:^(claude|codex|perplexity|gemini)\$,#{@llm}},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}},$byname}}"
 }
 

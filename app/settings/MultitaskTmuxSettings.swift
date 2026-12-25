@@ -105,7 +105,7 @@ final class Model: ObservableObject {
         layoutMode = (lay["mode"] as? String) ?? "grid"
         bannerHeight = (lay["banner_height"] as? Int) ?? 12
         let savedLLM = (j["llm"] as? [String: String])?["default"] ?? "shell"
-        defaultLLM = ["claude", "codex", "perplexity", "shell"].contains(savedLLM) ? savedLLM : "shell"
+        defaultLLM = ["claude", "codex", "perplexity", "gemini", "shell"].contains(savedLLM) ? savedLLM : "shell"
         icon = ((j["app"] as? [String: Any])?["icon"] as? String) ?? "current"
         icons = (j["icons"] as? [String]) ?? []
     }
@@ -380,6 +380,7 @@ struct SessionsView: View {
             Text("Claude Code").tag("claude")
             Text("Codex").tag("codex")
             Text("Perplexity").tag("perplexity")
+            Text("Antigravity").tag("gemini")
             Text("Shell").tag("shell")
         }
         .pickerStyle(.radioGroup)

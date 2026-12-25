@@ -49,6 +49,11 @@
     "default": "shell"
   },
   "perplexity": {
+    "answers": "auto",
+    "effort": ""
+  },
+  "gemini": {
+    "model": "",
     "effort": ""
   },
   "llm_look": {

@@ -40,7 +40,7 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
              # wraps at " · " so no label is cut by the frame, and is cut to the rows left so the frame is never lost for it
   local w=$1 room=${2:-99} line it head grp n=0 plain; local -a items out
   local -a groups=(
-    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / Perplexity / Gemini|✎ rename|+ new tab|⇱ own board|✕ close|⇱ ✕ click twice"
+    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / Perplexity / Antigravity|✎ rename|+ new tab|⇱ own board|✕ close|⇱ ✕ click twice"
     "Press Ctrl-b, then:|z zoom|d leave (boards stay)|1-9 board n|C panels box|G settings|L model look"
     "Type in a shell:|board add|board rm|board (come back)"
   )
@@ -128,7 +128,7 @@ while true; do
         perplexity) provider=Perplexity; pcol=$PCP   # what this tab used of the plan, instead of the context
           local_context=$(jq -r '.credits | select(type == "number")' "$f.status.json" 2>/dev/null)
           [[ -n $local_context ]] && local_context+=" cr" ;;
-        gemini) provider=Gemini; pcol=$PCG; local_context="" ;;   # no hooks: the board knows it runs, not what it does
+        gemini) provider=$MT_LOOK[gemini.name]; pcol=$PCG; local_context="" ;;
         *) provider=Claude; pcol=$PCL ;;
       esac
     fi
@@ -158,7 +158,7 @@ while true; do
         elif [[ $st == input || $ack != 1 || $lkind == git ]]; then under="${G}${ltext}${N}"; fi
       fi
     else
-      if [[ $llm == gemini ]]; then line="${G}○ open${N}"
+      if [[ $llm == gemini ]]; then line="${G}○ open${N}"   # an agy started by hand: the board knows it runs, not what it does
       elif [[ -n $provider ]]; then line="${G}○ starting${N}"
       else line="${G}○ ${cmd}${N}"; fi
     fi

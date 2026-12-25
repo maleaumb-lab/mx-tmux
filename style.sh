@@ -64,7 +64,7 @@ tmux bind-key -n MouseDown1Control0 display-menu -O -t = -x M -y M -T 'Start in 
   'Claude Code' c "run-shell \"'$D/llm.sh' start '#{pane_id}' claude || true\"" \
   'Codex' x "run-shell \"'$D/llm.sh' start '#{pane_id}' codex || true\"" \
   'Perplexity' p "run-shell \"'$D/llm.sh' start '#{pane_id}' perplexity || true\"" \
-  'Gemini' g "run-shell \"'$D/llm.sh' start '#{pane_id}' gemini || true\"" \
+  "$MT_LOOK[gemini.name]" g "run-shell \"'$D/llm.sh' start '#{pane_id}' gemini || true\"" \
   'Shell' s "run-shell \"'$D/llm.sh' start '#{pane_id}' shell || true\""
 tmux bind-key -n MouseDown1Control1 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border new '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' add '#{pane_id}' >/dev/null 2>&1 || true\""
 tmux bind-key -n MouseDown1Control2 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border delete '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' close '#{pane_id}' >/dev/null 2>&1 || true\""

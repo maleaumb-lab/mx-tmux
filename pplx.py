@@ -1,48 +1,39 @@
 #!/usr/bin/python3 -I
-"""Perplexity in a tab, and as a helper for Claude and ChatGPT, on your own Perplexity subscription (no API key).
+"""Perplexity in a tab, and as a helper for Claude and ChatGPT, on your own Perplexity account (no API key).
 
   pplx.py                                    chat (what ▷ Perplexity starts); /help lists its commands
-  pplx.py ask [--effort E] [question]        one question (or on stdin): answer, sources, credits; exit 1 on failure
-  pplx.py status                             is Perplexity's app installed and signed in?
+  pplx.py ask [--effort E] [question]        one question (or on stdin): answer, sources; exit 1 on failure
+  pplx.py status                             which of the two ways below a question would take
 
-Questions go through Perplexity's own command-line app (`perplexity computer exec`), signed in with your account. Its
-sessions run in Perplexity's cloud: this Mac is never connected, so they see no files here and run nothing here.
-They count against the plan's Computer usage and credits; what Perplexity reports is shown under every answer.
+Two ways to an answer (setting perplexity.answers: auto, browser or app):
+  app       Perplexity's own command-line app (`perplexity computer exec`), signed in with your account. Automatic. Its sessions
+            use the plan's Computer usage or credits, which free and promotional plans do not have. They run in Perplexity's
+            cloud: this Mac is never connected, so they see no files here and run nothing here.
+  browser   The question opens on perplexity.ai in your browser, as an ordinary search. You click Copy under the answer and
+            press Enter in the tab. Nothing reads the page: Perplexity's terms do not allow that.
+  auto      the app when it is signed in to an account with Computer usage or credits, else the browser.
 """
 import json
 import os
 import re
-import select
+import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import termios
-import textwrap
-import unicodedata
+import urllib.parse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import webchat  # noqa: E402
+from webchat import B, G, N, R, Failed, clean, finish, note, number, one_line  # noqa: E402
+
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,20}")      # the names are Perplexity's: `/effort` lists them
 INSTALLER = "https://releases.perplexity.ai/install.sh"
 USAGE_PAGE = "https://www.perplexity.ai/account/usage"
-G, T, B, R, N = "\x1b[38;5;245m", "\x1b[38;5;44m", "\x1b[1m", "\x1b[38;5;203m", "\x1b[0m"
-LOGO = "\x1b[38;2;38;92;102m"      # quiet turquoise, behind the text like the logo of ChatGPT's start screen
-HELP = """  /new             forget this conversation, start another
-  /effort [LEVEL]  how hard it thinks (higher = slower, more credits); without a level: the list
-  /usage           what is left of your plan
-  /login           use another Perplexity account
-  /quit            back to the shell (Ctrl-D too); Ctrl-C stops an answer"""
-
-
-class Failed(Exception):
-    """Something to tell the user in one line."""
-
-
-def clean(text):
-    """Text from the web, for a terminal: no escape or control characters except newline and tab."""
-    return "".join(c for c in str(text) if c in "\n\t" or unicodedata.category(c)[0] != "C")
+SITE = "https://www.perplexity.ai/"
+T = "\x1b[38;5;44m"
 
 
 # ---- Perplexity's own app
@@ -52,13 +43,6 @@ def cli():
         if path and os.access(path, os.X_OK):
             return path
     return "" if os.environ.get("MT_PPLX_BIN") else shutil.which("perplexity") or ""
-
-
-def note(text, colour=""):
-    """One of our own messages, broken between words at the width of the tab."""
-    wide = max(20, min(100, shutil.get_terminal_size().columns - 1))
-    print("\n".join(colour + line + (N if colour else "") for line in textwrap.wrap(text, wide, initial_indent="  ", subsequent_indent="  ",
-                                                                                   break_on_hyphens=False)))
 
 
 def account():
@@ -77,11 +61,19 @@ def account():
         raise Failed("Perplexity's app did not say whether you are signed in; run `perplexity doctor` in a terminal")
 
 
+def has_usage():
+    """Does this account have something the app can use? None: Perplexity did not say."""
+    try:
+        r = subprocess.run([cli(), "--json", "computer", "usage"], capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+        u = json.loads(r.stdout)
+        left = (u.get("balance") or {}).get("credits")
+        return bool(u.get("included")) or (number(left) and left > 0)
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return None
+
+
 def install():
-    note("This uses your Perplexity subscription (Pro, Max or Enterprise), no API key.")
-    note("It needs Perplexity's own command-line app: about 80 MB, in ~/.local. Nothing starts in the background.")
-    print()
-    input(f"  {B}Enter{N} = install it now   ·   Ctrl-C = not now ")
+    note("Perplexity's own command-line app: about 80 MB, in ~/.local. Nothing starts in the background.")
     with tempfile.TemporaryDirectory() as d:
         script = os.path.join(d, "install.sh")
         if subprocess.run(["/usr/bin/curl", "--proto", "=https", "-fsSL", "--max-time", "60", INSTALLER, "-o", script]).returncode:
@@ -110,24 +102,6 @@ def switch(email=""):
     login()
 
 
-def set_up():
-    """Installed, signed in and allowed -> the plan's name. Asks the user where needed."""
-    if not cli():
-        install()
-    signed, allowed, plan, email = account()
-    if not signed:
-        login()
-        signed, allowed, plan, email = account()
-    while signed and not allowed:
-        print()
-        note(f"{email or 'This account'} has no Perplexity plan that includes this (Pro, Max or Enterprise).", R)
-        switch(email)
-        signed, allowed, plan, email = account()
-    if not signed:
-        raise Failed("you are not signed in")
-    return plan, email
-
-
 def why(code, said=""):
     return {3: "you are not signed in to Perplexity. Click ▷ Perplexity in a tab, or type /login there",
             4: "Perplexity no longer accepts this sign-in. Click ▷ Perplexity in a tab, or type /login there",
@@ -135,16 +109,6 @@ def why(code, said=""):
             7: "Perplexity is busy or not reachable; try again in a few minutes",
             8: "Perplexity's app is too old: run `perplexity update` in a terminal",
             9: f"your plan's usage or credits are used up: {USAGE_PAGE}"}.get(code) or said or f"Perplexity stopped (code {code})"
-
-
-def default_effort():
-    r = subprocess.run([os.path.join(HERE, "settings.sh"), "get", "perplexity.effort"], capture_output=True, text=True)
-    return r.stdout.strip() if EFFORT.fullmatch(r.stdout.strip()) else ""      # "" = the account's own default
-
-
-# ---- one question
-def one_line(text, most=200):
-    return " ".join(clean(text or "").split())[:most]
 
 
 def wanted(ev):
@@ -156,11 +120,11 @@ def wanted(ev):
     return "\n".join(dict.fromkeys(x for x in out if x))
 
 
-def ask(question, effort, previous=None, on_text=None, on_step=None):
+def ask_app(question, effort, previous=None, on_text=None, on_step=None):
     """-> {text, sources, files, credits, total, id, url, asks}. Raises Failed. Nothing is retried: every session counts."""
     exe = cli()
     if not exe:
-        raise Failed("Perplexity is not set up yet: click ▷ Perplexity in a tab")
+        raise Failed("Perplexity's app is not installed: click ▷ Perplexity in a tab, then /app")
     # cloud: nothing runs on this Mac. deny: what would need the owner's approval is declined, never granted from here
     cmd = [exe, "computer", "exec", "--json", "--usage", "--on-interaction", "deny", "--no-save-assets"]
     if previous:
@@ -231,15 +195,7 @@ def ask(question, effort, previous=None, on_text=None, on_step=None):
                     error = {"code": ev.get("code"), "message": ev.get("error")}
             rc = proc.wait()
         finally:
-            if proc.poll() is None:      # stopped by the user or the board: Ctrl-C reached the app too; it stops the session, then ends
-                try:
-                    proc.wait(6 if sys.exc_info()[0] is KeyboardInterrupt else 0.2)
-                except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                    proc.terminate()
-                    try:
-                        proc.wait(6)
-                    except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                        proc.kill()
+            finish(proc)      # stopped by the user or the board: the app stops its session, then ends
         notes.seek(0)
         said = [one_line(x, 300) for x in notes.read().splitlines() if x.strip()]
     out["text"] = "\n\n".join(t.strip() for t in texts.values() if t.strip())
@@ -251,17 +207,114 @@ def ask(question, effort, previous=None, on_text=None, on_step=None):
         message = one_line((error or {}).get("message"), 300) if isinstance(error, dict) else ""
         if not rc:
             message = message or "the connection ended before the answer was complete"
-        raise Failed(why(rc, message or (said[-1] if said else "")) + where)
+        raise Failed(why(rc, message or (said[-1] if said else "")) + where, rc)
     if not out["text"] and not out["files"]:
         raise Failed("Perplexity returned an empty answer" + where)
     return out
 
 
-def number(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+# ---- your browser
+def opener(url):
+    subprocess.run([os.environ.get("MT_OPEN") or "/usr/bin/open", url], capture_output=True)
 
 
-def footer(a):
+def clipboard(text=None):
+    env = {**os.environ, "LC_CTYPE": "UTF-8"}
+    if text is not None:
+        subprocess.run([os.environ.get("MT_COPY") or "/usr/bin/pbcopy"], input=text, text=True, env=env)
+        return text
+    r = subprocess.run([os.environ.get("MT_PASTE") or "/usr/bin/pbpaste"], capture_output=True, text=True, errors="replace", env=env)
+    return r.stdout
+
+
+def open_question(question):
+    """-> what the clipboard holds now: the answer is what is copied after it."""
+    url = SITE + "search?q=" + urllib.parse.quote(question)
+    if len(url) < 4000:
+        opener(url)
+        return clipboard()
+    clipboard(question)
+    opener(SITE)
+    note("The question is long: it is on your clipboard. Paste it on the page (Cmd-V) and send it.")
+    return question
+
+
+def copied(before, ask=input):
+    """Waits for Enter, then takes the answer the user copied. The clipboard is read then, and only then."""
+    while True:
+        ask(f"  {B}Enter{N} = I clicked Copy   ·   Ctrl-C = never mind ")
+        text = clean(clipboard()).strip()
+        if text and text != clean(before).strip():
+            return text
+        note("Nothing new on the clipboard yet: click Copy under the answer first.", R)
+
+
+def ask_browser(question):
+    before = open_question(question)
+    note("Your question is open on perplexity.ai. When the answer is there, click Copy under it and come back here.")
+    text = copied(before)
+    return {"text": text, "lines": [], "use": "Perplexity · copied from your browser"}
+
+
+def popup(question):
+    """For a helper: nobody looks at its session, so the question goes to a window on the board."""
+    r = subprocess.run(["tmux", "list-clients", "-F", "#{client_activity}\t#{client_name}\t#{session_name}"], capture_output=True, text=True)
+    clients = sorted(c.split("\t") for c in r.stdout.splitlines() if "\tagent-" not in c)
+    if not clients:
+        raise Failed("Perplexity needs you for this (Copy in the browser), and no board is open on screen")
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "question"), "w") as f:
+            f.write(question)
+        env = " ".join(f"{k}={shlex.quote(os.environ[k])}" for k in ("MT_OPEN", "MT_PASTE", "MT_COPY") if os.environ.get(k))
+        subprocess.run(["tmux", "display-popup", "-c", clients[-1][1], "-E", "-w", "78", "-h", "18", "-T", " ◈ A question for Perplexity ",
+                        f"{env} {shlex.quote(os.path.realpath(__file__))} _popup {shlex.quote(d)}"], capture_output=True)
+        try:
+            with open(os.path.join(d, "answer")) as f:
+                return f.read()
+        except OSError:
+            raise Failed("the question was not answered: its window on the board was closed. Do not ask again unless the user wants it")
+
+
+def cmd_popup(argv):
+    d = argv[0]
+    with open(os.path.join(d, "question")) as f:
+        question = f.read()
+    print()
+    note("A tab of the board wants to ask Perplexity, in your browser:")
+    note(one_line(question, 420), T)
+    if input(f"\n  {B}Enter{N} = open it   ·   n = no ").strip():
+        return
+    before = open_question(question)
+    print()
+    note("Click Copy under the answer, then come back here.")
+    while True:
+        text = copied(before)
+        print()
+        note(one_line(text, 300), G)
+        if not input(f"\n  {B}Enter{N} = send this back to the tab   ·   n = no, I will copy again ").strip():
+            break
+        before = text
+    with open(os.path.join(d, "answer"), "w") as f:
+        f.write(text)
+
+
+# ---- which way
+def way():
+    """-> ("app" or "browser", why the browser)."""
+    chosen = webchat.setting("perplexity.answers")
+    if chosen in ("app", "browser"):
+        return chosen, ""
+    if not cli():
+        return "browser", ""
+    signed, allowed, _, email = account()
+    if not signed:
+        return "browser", ""
+    if not allowed or has_usage() is False:
+        return "browser", f"{email or 'This account'} has no Computer usage or credits for Perplexity's app"
+    return "app", ""
+
+
+def app_use(a):
     out = []
     if a["files"]:
         out += ["Made by Perplexity (open the session to get them):"] + ["  " + f for f in a["files"]]
@@ -275,242 +328,132 @@ def footer(a):
     use = f"{a['credits']:g} credits" if number(a["credits"]) else "usage not reported"
     if number(a["credits"]) and number(a["total"]) and a["total"] > a["credits"]:
         use += f" ({a['total']:g} in this conversation)"
-    return out, "Perplexity subscription · " + use
+    return {**a, "lines": out, "use": "Perplexity subscription · " + use}
+
+
+class Tab:
+    name = "Perplexity"
+    prompt = "\x01" + T + B + "\x02◈ \x01" + N + "\x02"
+    help = """  /new             forget this conversation, start another
+  /browser         answers through your browser: ordinary searches, you click Copy
+  /app             answers from Perplexity's app: automatic, needs Computer usage or credits
+  /login           use another Perplexity account in the app
+  /usage           what the app may still use
+  /effort [LEVEL]  how hard the app thinks (higher = more credits); without a level: the list
+  /quit            back to the shell (Ctrl-D too); Ctrl-C stops an answer"""
+
+    def __init__(self):
+        effort = webchat.setting("perplexity.effort")
+        self.effort = effort if EFFORT.fullmatch(effort) else ""      # "" = the account's own default
+        self.previous, self.way = None, "browser"
+
+    def screen(self):
+        print(f"\n {T}{B}◈ Perplexity{N}  answers from the web, with sources  {G}/help{N}\n")
+        # no line wrap: a tab that is just being resized must not break it
+        print("\x1b[?7l" + webchat.logo("pplx", lambda x, y: "38;92;102") + "\x1b[?7h")
+
+    def set_up(self):
+        self.way, reason = way()
+        if reason:
+            note(reason + ", so answers come through your browser.", G)
+        self.say_way()
+
+    def say_way(self):
+        if self.way == "browser":
+            note("Questions open on perplexity.ai as ordinary searches. Click Copy under the answer, then Enter here.", G)
+        else:
+            _, _, plan, email = account()
+            note(f"Your {plan + ' ' if plan else ''}subscription{' (' + email + ')' if email else ''} · questions run in Perplexity's cloud, not on this Mac", G)
+        print()
+
+    def use_app(self):
+        if not cli():
+            input(f"  {B}Enter{N} = install Perplexity's app   ·   Ctrl-C = not now ")
+            install()
+        signed, allowed, _, email = account()
+        if not signed:
+            login()
+            signed, allowed, _, email = account()
+        if not signed:
+            raise Failed("you are not signed in; answers stay in your browser")
+        if not allowed or has_usage() is False:
+            raise Failed(f"{email or 'This account'} has no Computer usage or credits ({USAGE_PAGE}); answers stay in your browser. /login = another account")
+        self.way, self.previous = "app", None
+
+    def command(self, word, arg):
+        if word == "/new":
+            self.previous = None
+            print(f"  {G}New conversation.{N}")
+        elif word == "/browser":
+            self.way, self.previous = "browser", None
+            self.say_way()
+        elif word == "/app":
+            self.use_app()
+            self.say_way()
+        elif word == "/login":
+            if cli():
+                switch(account()[3])
+            self.use_app()
+            self.say_way()
+        elif word == "/effort" and EFFORT.fullmatch(arg):
+            self.effort, self.previous = arg, None      # a session keeps the effort it started with
+            print(f"  {G}Effort {arg} in the app, from a new conversation on.{N}")
+        elif word in ("/effort", "/usage"):
+            if not cli():
+                raise Failed("only Perplexity's app has that, and it is not installed: /app")
+            r = subprocess.run([cli(), "computer"] + (["usage"] if word == "/usage" else ["models", "--efforts"]), capture_output=True,
+                               text=True, stdin=subprocess.DEVNULL)
+            print(clean(r.stdout if r.returncode == 0 else "  " + why(r.returncode, one_line(r.stderr))).rstrip() + "\n")
+        else:
+            return False
+        return True
+
+    def ask(self, question, board, on_text, on_step):
+        if self.way == "app":
+            print(f"  {G}… searching (Ctrl-C stops){N}", flush=True)
+            try:
+                a = app_use(ask_app(question, self.effort, self.previous, on_text, on_step))
+                self.previous = a["id"] or self.previous
+                return a
+            except Failed as e:
+                if e.code != 9:
+                    raise
+                print()
+                note("The plan's Computer usage or credits are used up. This tab goes on through your browser.", G)
+                self.way, self.previous = "browser", None
+        board.state("input", "copy", "question", "Copy Perplexity's answer in the browser, then press Enter")
+        a = ask_browser(question)
+        on_text(a["text"])
+        return a
 
 
 def cmd_ask(argv):
-    effort, words = "", []
-    while argv:
-        a = argv.pop(0)
-        if a == "--effort" and argv:
-            effort = argv.pop(0)
-        elif a == "--":
-            words += argv
-            break
-        else:
-            words.append(a)
-    effort = effort or default_effort()
+    got, question = webchat.words(argv, "--effort")
+    effort = got["--effort"] or webchat.setting("perplexity.effort")
     if effort and not EFFORT.fullmatch(effort):
         raise Failed("--effort is one word, a level of `perplexity computer models --efforts`")
-    question = " ".join(words).strip()
-    if question in ("", "-"):
-        question = sys.stdin.read().strip()
-    if not question:
-        raise Failed("empty question")
-    a = ask(question, effort)
-    lines, use = footer(a)
-    print("\n".join([a["text"], ""] + lines + ["", use]))
-    if a["asks"]:
-        raise Failed("no full answer: it asks something first: " + a["asks"])
-
-
-# ---- the chat tab
-class Board:
-    """Tells the board what this tab is doing. Silent when the chat was not started by ▷."""
-
-    def __init__(self):
-        self.pane, launch = os.environ.get("TMUX_PANE"), os.environ.get("MT_LLM_RUN")
-        if self.pane and launch:
-            r = subprocess.run(["tmux", "show", "-p", "-v", "-t", self.pane, "@llm_run"], capture_output=True, text=True)
-            if r.stdout.strip() != launch:
-                self.pane = None
-        else:
-            self.pane = None
-
-    def state(self, state, note="", kind="", text=""):
-        if not self.pane:
+    if way()[0] == "app":
+        try:
+            a = app_use(ask_app(question, effort))
+            print("\n".join([a["text"], ""] + a["lines"] + ["", a["use"]]))
+            if a["asks"]:
+                raise Failed("no full answer: it asks something first: " + a["asks"])
             return
-        try:
-            import mt_last
-            import mt_state
-            if text:
-                mt_last.put(self.pane, kind, text)
-            mt_state.put(self.pane, state, note)
-        except Exception:      # an update in progress must not cost the user an answer
-            pass
-
-    def credits(self, total):
-        if not self.pane:
-            return
-        try:
-            import mt_state
-            path = mt_state.state_path(self.pane) + ".status.json"
-            with open(path + ".tmp", "w") as f:
-                json.dump({"credits": round(total, 2)}, f)
-            os.replace(path + ".tmp", path)
-        except Exception:
-            pass
-
-
-def more_typed():
-    """Is more text already waiting? A terminal in line mode hides a last line that has no Enter yet, so look without line mode."""
-    if not sys.stdin.isatty():
-        return False
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    new = termios.tcgetattr(fd)
-    new[3] &= ~(termios.ICANON | termios.ECHO)
-    try:
-        termios.tcsetattr(fd, termios.TCSANOW, new)
-        return bool(select.select([fd], [], [], 0.08)[0])
-    finally:
-        termios.tcsetattr(fd, termios.TCSANOW, old)
-
-
-def read_question():
-    """One question. Pasted lines arrive together and stay one question (each one uses the plan)."""
-    lines = [input("\x01" + T + B + "\x02◈ \x01" + N + "\x02")]
-    while more_typed():
-        try:
-            lines.append(input())
-        except EOFError:
-            break
-    return clean("\n".join(lines)).strip()
-
-
-def logo():
-    """The Perplexity logo in dots, centred: the biggest that leaves room for the first question. Nothing in a small tab."""
-    try:
-        size = os.get_terminal_size()
-        with open(os.path.join(HERE, "app", "logos", "pplx_logo.txt"), encoding="utf-8") as f:
-            sizes = [a.split("\n") for a in f.read().rstrip("\n").split("\n\n")]
-    except (OSError, ValueError):
-        return ""
-    for rows in sizes:
-        wide = max(len(r) for r in rows)
-        if size.lines >= len(rows) + 10 and size.columns >= wide + 4:
-            above = min(4, (size.lines - len(rows) - 8) // 2)
-            pad = " " * ((size.columns - wide) // 2)
-            return "\n" * above + "\n".join(pad + LOGO + r + N for r in rows) + "\n" * above
-    return ""
-
-
-def chat():
-    try:
-        import readline  # noqa: F401  (arrow keys and history in input())
-    except ImportError:
-        pass
-    signal.signal(signal.SIGINT, signal.default_int_handler)
-    board, effort, previous, total = Board(), default_effort(), None, 0.0
-    print(f"\n {T}{B}◈ Perplexity{N}  answers from the web, with sources  {G}/help{N}\n")
-    print("\x1b[?7l" + logo() + "\x1b[?7h")      # no line wrap: a tab that is just being resized must not break it
-    board.state("ready")
-    try:
-        plan, email = set_up()
-    except Failed as e:
-        print()
-        note(str(e), R)
-        note("Click ▷ Perplexity to try again.")
-        print()
-        return
-    except (EOFError, KeyboardInterrupt):
-        print("\n")
-        return
-    note(f"Your {plan + ' ' if plan else ''}subscription{' (' + email + ')' if email else ''} · questions run in Perplexity's cloud, not on this Mac", G)
-    print()
-    while True:
-        try:
-            q = read_question()
-        except EOFError:
-            print()
-            return
-        except KeyboardInterrupt:
-            print()
-            continue
-        if not q:
-            continue
-        if q.startswith("/") and "\n" not in q:
-            word, _, arg = q.partition(" ")
-            arg = arg.strip()
-            if word in ("/quit", "/exit"):
-                return
-            if word == "/new":
-                previous = None
-                print(f"  {G}New conversation.{N}")
-            elif word == "/effort" and EFFORT.fullmatch(arg):
-                effort, previous = arg, None      # a session keeps the effort it started with
-                print(f"  {G}Effort {effort}, from a new conversation on.{N}")
-            elif word in ("/effort", "/usage"):
-                r = subprocess.run([cli(), "computer"] + (["usage"] if word == "/usage" else ["models", "--efforts"]), capture_output=True,
-                                   text=True, stdin=subprocess.DEVNULL)
-                print(clean(r.stdout if r.returncode == 0 else "  " + why(r.returncode, one_line(r.stderr))).rstrip() + "\n")
-            elif word == "/login":
-                try:
-                    plan, email = (switch(), set_up())[1]
-                    previous = None
-                    note(f"Now using {email or 'the other account'}.", G)
-                except Failed as e:
-                    print(f"  {R}{e}{N}")
-                except (EOFError, KeyboardInterrupt):
-                    print()
-            else:
-                print(HELP)
-            board.state("ready")
-            continue
-        board.state("working")
-        print(f"  {G}… searching (Ctrl-C stops){N}", flush=True)
-        begun = []
-
-        def on_text(bit):
-            if not begun:
-                begun.append(1)
-                print()
-            print(bit, end="", flush=True)
-
-        def on_step(title):
-            print(("\n" if begun else "") + f"  {G}· {title}{N}", flush=True)
-        try:
-            a = ask(q, effort, previous, on_text, on_step)
-        except KeyboardInterrupt:
-            print(f"\n  {G}Stopped.{N}\n")
-            board.state("ready")
-            continue
         except Failed as e:
-            print(f"\n  {R}{e}{N}\n")
-            board.state("input", "question", "question", str(e))
-            continue
-        previous = a["id"] or previous
-        total += a["credits"] if number(a["credits"]) else 0
-        lines, use = footer(a)
-        print("\n" + ("\n" + G + "\n".join(lines) + N + "\n" if lines else "") + f"\n{G}{use}{N}\n")
-        board.credits(total)
-        if a["asks"]:
-            print(f"  {B}Perplexity asks:{N} {a['asks']}\n  {G}Type your answer, or finish it on the session's page.{N}\n")
-            board.state("input", "question", "question", one_line(a["asks"]))
-            continue
-        try:
-            import mt_last
-            summary = mt_last.last_line(a["text"])
-        except Exception:
-            summary = a["text"][:200]
-        board.state("review", "answer", "answer", summary)
+            if e.code != 9:
+                raise
+    print(popup(question) + "\n\nPerplexity · copied by the user from the browser")
 
 
-def main():
-    argv = sys.argv[1:]
-    for sig in (signal.SIGTERM, signal.SIGHUP):      # a stopped helper or a closed tab must stop its session too (ask's finally)
-        signal.signal(sig, lambda n, _: sys.exit(128 + n))
-    try:
-        if not argv or argv == ["chat"]:
-            chat()
-        elif argv[0] == "ask":
-            cmd_ask(argv[1:])
-        elif argv == ["status"]:
-            if not cli():
-                raise Failed("Perplexity's app is not installed: click ▷ Perplexity in a tab")
-            signed, allowed, plan, _ = account()
-            if not signed or not allowed:
-                raise Failed(why(3 if not signed else 6))
-            print("signed in to Perplexity" + (f" ({plan})" if plan else ""))
-        else:
-            print(__doc__)
-            sys.exit(2)
-    except Failed as e:
-        print(f"perplexity: {e}")
-        sys.exit(1)
-    except KeyboardInterrupt:
-        sys.exit(130)
+def cmd_status(_):
+    which, reason = way()
+    if which == "browser":
+        print("answers come through the browser" + (f": {reason}" if reason else ""))
+    else:
+        _, _, plan, email = account()
+        print("answers come from Perplexity's app" + (f" ({' '.join(x for x in (plan, email) if x)})"))
 
 
 if __name__ == "__main__":
-    main()
+    webchat.main("perplexity", __doc__, {"": lambda _: webchat.chat(Tab()), "chat": lambda _: webchat.chat(Tab()), "ask": cmd_ask,
+                                         "status": cmd_status, "_popup": cmd_popup})

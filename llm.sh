@@ -1,6 +1,6 @@
 #!/bin/zsh
 # llm.sh start <pane> [claude|codex|perplexity|gemini|shell] (omitted: use the default)
-# llm.sh bin <claude|codex|perplexity|gemini> full path of that CLI (also used by agent.py); Perplexity is our own pplx.py, Gemini is Google's agy
+# llm.sh bin <claude|codex|perplexity|gemini> full path of that CLI (also used by agent.py); Perplexity and Gemini are our own chats, pplx.py and gemini.py
 D=${0:A:h}
 
 binary() {
@@ -8,10 +8,7 @@ binary() {
     local candidate=${MT_CLAUDE_BIN:-$HOME/.local/bin/claude}
     if [[ -x $candidate ]]; then print -r -- "$candidate"; else whence -p claude; fi
   elif [[ $1 == perplexity ]]; then print -r -- "$D/pplx.py"
-  elif [[ $1 == gemini ]]; then   # agy (Antigravity CLI) took over from Gemini CLI for personal Google accounts in June 2026
-    if [[ -n $MT_GEMINI_BIN ]]; then whence -p "$MT_GEMINI_BIN"
-    elif [[ -x $HOME/.local/bin/agy ]]; then print -r -- "$HOME/.local/bin/agy"
-    else whence -p agy || whence -p gemini; fi
+  elif [[ $1 == gemini ]]; then print -r -- "$D/gemini.py"
   else
     local candidate=${MT_CODEX_BIN:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex}
     if [[ -n $MT_CODEX_BIN && -x $candidate ]]; then print -r -- "$candidate"
@@ -25,26 +22,12 @@ binary() {
   fi
 }
 
-install_gemini() {  # in the tab: asks, then runs Google's own installer
-  print -r -- $'\n  Gemini in the terminal is Google\'s own app "agy" (Antigravity CLI). It signs in with your Google account, no API key.'
-  print -r -- $'  It is not on this Mac yet. It goes to ~/.local/bin and may add that folder to the PATH in your shell settings.\n'
-  local answer f ok=1
-  read -r "answer?  Enter = install it now   ·   n = not now  " || return 1
-  [[ -z $answer || $answer == [yY]* ]] || return 1
-  f=$(mktemp) || return 1
-  if [[ -n $MT_GEMINI_INSTALLER ]]; then cp "$MT_GEMINI_INSTALLER" "$f"
-  else /usr/bin/curl --proto '=https' -fsSL --max-time 60 https://antigravity.google/cli/install.sh -o "$f"; fi && /bin/bash "$f" && ok=0
-  rm -f "$f"
-  (( ok )) && print -r -- $'\n  The installation did not finish. Click ▷ Gemini to try again.\n'
-  return ok
-}
-
 start() {
   local pane=$1 llm=$2 label cmd placeholder launch bin
   [[ $pane == '%'[0-9]## ]] || return 2
   if [[ -z $llm ]]; then
     llm=$("$D/settings.sh" get llm.default) || return
-    [[ $llm == (claude|codex|perplexity) ]] || llm=shell
+    [[ $llm == (claude|codex|perplexity|gemini) ]] || llm=shell
   fi
   tmux wait-for -L "mt-launch-$pane" || return
   {
@@ -59,8 +42,7 @@ start() {
       *) return 2 ;;
     esac
     bin=$(binary "$llm")
-    [[ -z $bin && $llm == gemini ]] && bin=/install   # run_llm offers to install it, in the tab
-    if [[ $bin != /install ]] && [[ $bin != /* || ! -x $bin ]]; then
+    if [[ $bin != /* || ! -x $bin ]]; then
       tmux display-message "$llm executable not found"
       return 1
     fi
@@ -96,8 +78,7 @@ run_llm() {
       # The CLI queues SessionStart until the first prompt in a fresh tab.
       print -r -- '{"hook_event_name":"SessionStart"}' | "$D/codex-hook.py"
     fi
-    if [[ $bin == /install ]]; then install_gemini && bin=$(binary gemini) && [[ -x $bin ]] || return 1; fi
-    [[ $llm == perplexity ]] && trap : INT   # Ctrl-C stops the answer (pplx.py), not this script around it
+    [[ $llm == (perplexity|gemini) ]] && trap : INT   # Ctrl-C stops the answer, not this script around it
     "$bin" "${args[@]}"
   } always {
     if [[ $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]]; then
