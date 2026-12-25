@@ -18,13 +18,13 @@ test_preview_board_runs_apart_and_shows_every_kind_of_tab() {
   assert_has "$env" "MT_CLAUDE_BIN=$ROOT/preview/claude-preview" 'claude with this checkout hooks' && assert_has "$env" "MT_NOTIFY_LOG=$PD/notify.log" 'no real notification' &&
   assert_not_has "$env" "BOARD_BG" 'no build variable left in the tabs' || return 1
   assert_not_has "$(pt list-keys -T root MouseDown1Control5)" "open -a" 'the settings window (live settings) is not reachable' || return 1
-  assert_has "$(pt capture-pane -p -t "$(pt list-panes -a -f '#{==:#{@label},T5}' -F '#{pane_id}')")" "Do you want to proceed?" 'mock screen drawn' || return 1
+  assert_has "$(pt capture-pane -p -t "$(pt list-panes -a -f '#{&&:#{==:#{@label},T5},#{==:#{@shared},}}' -F '#{pane_id}')")" "Do you want to proceed?" 'mock screen drawn' || return 1
   [[ -z "$(ls -A $MT_STATE)" ]] || { print "    the preview wrote into the state folder of the environment it was started from"; return 1; }
 }
 test_preview_look_switch_alert_again_and_stop() {
   p_setup; trap p_teardown EXIT
   PV up >/dev/null
-  local t1=$(pt list-panes -a -f '#{==:#{@label},T1}' -F '#{pane_id}') t5=$(pt list-panes -a -f '#{==:#{@label},T5}' -F '#{pane_id}')
+  local t1=$(pt list-panes -a -f '#{&&:#{==:#{@label},T1},#{==:#{@shared},}}' -F '#{pane_id}') t5=$(pt list-panes -a -f '#{&&:#{==:#{@label},T5},#{==:#{@shared},}}' -F '#{pane_id}')
   assert_eq "$(PV look subtle)" "Model look: subtle" subtle && assert_eq "$(pt show -pv -t $t1 window-style)" "" 'subtle: no tab colours' || return 1
   assert_eq "$(PV look cycle)" "Model look: off" off && assert_eq "$(PV look cycle)" "Model look: full" full &&
   assert_eq "$(pt show -pv -t $t1 window-style)" "bg=default,fg=default" 'full again' || return 1

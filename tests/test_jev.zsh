@@ -67,3 +67,9 @@ test_jev_asks_for_a_key_and_checks_it_first() {
   /usr/bin/security find-generic-password -s $MT_JEV_KEYCHAIN >/dev/null 2>&1 && { print 'saved a refused key'; return 1; }
   true
 }
+
+test_jev_helper() {
+  t_env; jev_env; trap jev_down EXIT
+  local out; out=$(/usr/bin/python3 -I "$ROOT/agent.py" run jev --dir /tmp 'Angry? :: charged twice') || { print -r -- "$out"; return 1; }
+  assert_has "$out" 'yes, 98 % sure' answer && assert_eq "$(req .body.state)" '"charged twice"' 'only the text'
+}
