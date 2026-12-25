@@ -11,7 +11,7 @@ The picture shows the **Banner** layout, with the dashboard at the bottom: click
 - **Needs input / ready for review**: each tab gets a red or blue badge, the dashboard counts them, and a Mac notification tells you when you are elsewhere.
 - **Claude Code and Codex call each other**: run `./install-skills.sh` once, and one can hand a task to the other. The answer comes back to the tab that asked.
 - **Allow once**: approve a Claude Code or Codex permission from the bar, without looking for the tab.
-- **Claude Code, Codex, Perplexity, Gemini or a shell** in any tab, up to 8 terminals per board, one board per project.
+- **Nine AIs or a plain shell** in any tab: Claude Code, Codex, Gemini, Perplexity, Mistral, Grok, Ollama, DeepSeek and Jev. Up to 8 terminals per board, one board per project.
 - **Three panels** show the output of any command: deploys, to-do list, tickets.
 
 The app installs under the name **MultitaskTmux**.
