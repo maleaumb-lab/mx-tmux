@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Hand a task to another model (Claude Code, ChatGPT/Codex, Perplexity) and bring its answer back.
 
-  agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek> [options] [brief]   brief as argument, or on stdin
+  agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek|jev> [options] [brief]   brief as argument, or on stdin
       --dir DIR        folder the helper works in (default: current folder)
       --name TEXT      short label shown on the dashboard
       --mode MODE      auto (default: acts alone, each risky action goes through the model's own
@@ -35,8 +35,8 @@ import uuid
 HERE = os.path.dirname(os.path.realpath(__file__))
 SELF = os.path.join(HERE, "agent.py")
 NAMES = {"claude": "Claude", "codex": "ChatGPT", "perplexity": "Perplexity", "gemini": "Antigravity", "mistral": "Mistral", "grok": "Grok",
-         "ollama": "Ollama", "deepseek": "DeepSeek"}
-SEARCH = ("perplexity", "gemini", "mistral", "grok", "ollama", "deepseek")      # they answer a question; they see no files and do no work here
+         "ollama": "Ollama", "deepseek": "DeepSeek", "jev": "Jev"}
+SEARCH = ("perplexity", "gemini", "mistral", "grok", "ollama", "deepseek", "jev")      # they answer a question; they see no files and do no work here
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,20}")
 MAX_DEPTH = 3
 PASTE_MAX = 6000
@@ -118,7 +118,7 @@ def cmd_run(argv):
     if argv and argv[0] == "antigravity":
         argv[0] = "gemini"           # its id on the board; Antigravity is the name people see
     if not argv or argv[0] not in NAMES:
-        sys.exit("usage: agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek> [--effort LEVEL] [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
+        sys.exit("usage: agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek|jev> [--effort LEVEL] [--dir D] [--name N] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] [brief]")
     llm, argv = argv[0], argv[1:]
     opt = {"dir": os.getcwd(), "name": "", "mode": "auto", "bg": False, "notify": False, "timeout": 60, "effort": ""}
     words = []

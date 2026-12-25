@@ -69,6 +69,7 @@ tmux bind-key -n MouseDown1Control0 display-menu -O -t = -x M -y M -T 'Start in 
   "$MT_LOOK[grok.name]" k "run-shell \"'$D/llm.sh' start '#{pane_id}' grok || true\"" \
   "$MT_LOOK[ollama.name]" o "run-shell \"'$D/llm.sh' start '#{pane_id}' ollama || true\"" \
   "$MT_LOOK[deepseek.name]" d "run-shell \"'$D/llm.sh' start '#{pane_id}' deepseek || true\"" \
+  "$MT_LOOK[jev.name]" j "run-shell \"'$D/llm.sh' start '#{pane_id}' jev || true\"" \
   'Shell' s "run-shell \"'$D/llm.sh' start '#{pane_id}' shell || true\""
 tmux bind-key -n MouseDown1Control1 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border new '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' add '#{pane_id}' >/dev/null 2>&1 || true\""
 tmux bind-key -n MouseDown1Control2 if -F -t = '#{==:#{@label},NOTE}' "run-shell -b -t = \"'$D/note.sh' border delete '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true\"" "run-shell -t = \"$B '$D/tabs.sh' close '#{pane_id}' >/dev/null 2>&1 || true\""

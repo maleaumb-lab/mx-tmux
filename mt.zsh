@@ -50,17 +50,18 @@ MT_LOOK+=(
   grok.acc '#a7adb5' grok.ink '#0b0d0f' grok.mark '⊘' grok.name 'Grok'
   ollama.acc '#ffffff' ollama.ink '#101214' ollama.mark '⌂' ollama.name 'Ollama'
   deepseek.acc '#4d6bfe' deepseek.ink 'colour231' deepseek.mark '≈' deepseek.name 'DeepSeek'
+  jev.acc '#e551ba' jev.ink '#161616' jev.mark '⬡' jev.name 'Jev'
 )
 # Every model a tab can run, in the order of the ▷ menu and of the counts. MT_CHATS = our own chat programs (webchat.py), known by
 # the tag of their tab only. A new model: here, its look above, its program in llm.sh (binary), agent.py (NAMES) and defaults.json.
-typeset -ga MT_CHATS=(perplexity gemini mistral grok ollama deepseek) MT_LLMS=(claude codex perplexity gemini mistral grok ollama deepseek)
+typeset -ga MT_CHATS=(perplexity gemini mistral grok ollama deepseek jev) MT_LLMS=(claude codex perplexity gemini mistral grok ollama deepseek jev)
 typeset -g MT_ANY="(${(j:|:)MT_LLMS})"      # as a pattern: [[ $llm == $~MT_ANY ]]
 for m in $MT_CHATS; do : ${MT_LOOK[$m.bg]:=default} ${MT_LOOK[$m.fg]:=default}; done; unset m
 # The real logos, two characters each, when their font is installed (app/logos, installed by build-app.sh). Without it the
 # plain marks above: these characters would show as empty boxes. MT_LOGOS=0|1 decides instead of the font file (tests).
 if [[ ${MT_LOGOS:-auto} == 1 || ( ${MT_LOGOS:-auto} == auto && -f $HOME/Library/Fonts/MXTmuxLogos.ttf ) ]]; then
   MT_LOOK[claude.mark]=$'\U1CE1A\U1CE1B' MT_LOOK[codex.mark]=$'\U1CE1C\U1CE1D' MT_LOOK[gemini.mark]=$'\U1CE1E\U1CE1F' MT_LOOK[perplexity.mark]=$'\U1CE20\U1CE21'
-  MT_LOOK[mistral.mark]=$'\U1CE22\U1CE23' MT_LOOK[deepseek.mark]=$'\U1CE24\U1CE25' MT_LOOK[ollama.mark]=$'\U1CE26\U1CE27' MT_LOOK[grok.mark]=$'\U1CE2A\U1CE2B'
+  MT_LOOK[mistral.mark]=$'\U1CE22\U1CE23' MT_LOOK[deepseek.mark]=$'\U1CE24\U1CE25' MT_LOOK[ollama.mark]=$'\U1CE26\U1CE27' MT_LOOK[jev.mark]=$'\U1CE28\U1CE29' MT_LOOK[grok.mark]=$'\U1CE2A\U1CE2B'
   MT_LOOK[gemini.acc]='#5b8cff' MT_LOOK[logos]=1   # logos stand on the bar without a box (style.sh); this blue reads on a dark bar
 fi
 # Which model runs in a tab, one rule for the title bar, the tab colours, the dashboard and the boards bar:
@@ -77,7 +78,7 @@ mt_look_on() {  # mt_look_on <model> : the same rule as a tmux format (title bar
   [[ $1 == claude ]] && byname='#{m/r:^(claude|[0-9]+[.][0-9]+.*)$,#{pane_current_command}}'
   [[ $1 == gemini ]] && byname='#{m/r:^(gemini|agy)$,#{pane_current_command}}'
   [[ $1 == grok ]] && byname='#{==:#{pane_current_command},grok}'
-  if [[ $1 == (perplexity|mistral|ollama|deepseek) ]]; then   # a Python program: only its tag tells
+  if [[ $1 == (perplexity|mistral|ollama|deepseek|jev) ]]; then   # a Python program: only its tag tells
     print -r -- "#{&&:#{==:#{@shared},},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}}}"; return
   fi
   print -r -- "#{&&:#{==:#{@shared},},#{?#{m/r:^$MT_ANY\$,#{@llm}},#{&&:#{==:#{@llm},$1},#{||:#{@llm_run},#{!=:#{m/r:^(zsh|bash|fish|sh)\$,#{pane_current_command}},1}}},$byname}}"

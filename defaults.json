@@ -52,6 +52,9 @@
     "answers": "auto",
     "effort": ""
   },
+  "jev": {
+    "model": ""
+  },
   "mistral": {
     "model": "",
     "effort": ""

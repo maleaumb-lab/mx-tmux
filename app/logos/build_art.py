@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Perplexity and Gemini logos in braille dots for the start screens of their tabs: pplx_logo.txt and gemini_logo.txt,
+"""Draws the Perplexity, Gemini and Jev logos in braille dots for the start screens of their tabs: pplx_logo.txt, gemini_logo.txt and jev_logo.txt,
 biggest first, one blank line between sizes. Only needed when the logo changes: uv run --with pillow app/logos/build_art.py"""
 import pathlib
 
@@ -24,7 +24,7 @@ def art(rows, logo):
     return "\n".join(out).strip("\n")      # the tip of the star can leave a row empty; an empty row separates the sizes
 
 
-for name, logo in (("pplx", "\U0001CE20\U0001CE21"), ("gemini", "\U0001CE1E\U0001CE1F")):
+for name, logo in (("pplx", "\U0001CE20\U0001CE21"), ("gemini", "\U0001CE1E\U0001CE1F"), ("jev", "\U0001CE28\U0001CE29")):
     text = "\n\n".join(art(n, logo) for n in (18, 13, 8)) + "\n"
     (D / f"{name}_logo.txt").write_text(text)
     print(text)

@@ -100,7 +100,7 @@ When a tab's state **changes** to *needs input* or *review*, `mt_state.put()` st
 
 ## Multi-LLM tabs
 
-Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, **Perplexity**, **Antigravity** (Google's Gemini), **Mistral**, **Grok**, **Ollama**, **DeepSeek**, or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
+Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, **Perplexity**, **Antigravity** (Google's Gemini), **Mistral**, **Grok**, **Ollama**, **DeepSeek**, **Jev**, or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
 
 On first launch, use Codex’s `/hooks` command to review and trust the MultitaskTmux hooks. The launcher registers them for that Codex invocation. It looks for `codex` on PATH and in the ChatGPT and Codex app bundles. Set `MT_CODEX_BIN` to an absolute executable path for another installation.
 
@@ -133,6 +133,17 @@ A Grok tab (`grok.py`) answers questions and searches the web and X on **your Gr
 ### Ollama and DeepSeek: private, on this Mac
 Both tabs (`ollama_tab.py`) run a model **on this Mac** through [Ollama](https://ollama.com): no account, and the questions do not leave the Mac. ▷ offers the install and shows the size of a model before it downloads it. The DeepSeek tab is a small DeepSeek model, not DeepSeek's online service. Small models know less and make more mistakes than the online ones, and have no web search. For text that must stay private, type it in the tab yourself: a Claude or ChatGPT tab that asks it for you has already seen the text.
 
+### Jev
+Jev, by [TypeSafe AI](https://docs.typesafe.ai/introduction), is a decision model: it does not write text. Give the Jev tab (`jev.py`) a question and a text, and it answers with a choice and how sure it is:
+
+```
+Is this customer angry? :: I was charged twice!
+What is it about? [billing, bug, other] :: I was charged twice!
+How urgent is it? [can wait < this week < today] :: I was charged twice!
+```
+
+A next question without `::` is about the same text. There is no subscription: it needs an API key, billed per use ([prices](https://typesafe.ai/pricing)). The first ▷ Jev asks for it (hidden) and keeps it in the macOS Keychain. Texts are sent to TypeSafe and may be processed in the United States.
+
 Every start screen of these tabs shows the logo drawn in dots when the tab is tall enough (`app/logos/build_art.py`).
 
 ### Model look
@@ -148,6 +159,7 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 | Grok | `⊘` silver `#a7adb5` | your Terminal colours | `Grok` | `⊘n` |
 | Ollama | `⌂` white `#ffffff` | your Terminal colours | `Ollama` | `⌂n` |
 | DeepSeek | `≈` blue `#4d6bfe` | your Terminal colours | `DeepSeek` | `≈n` |
+| Jev | `⬡` pink `#e551ba` | your Terminal colours | `Jev` | `⬡n` |
 | Shell | nothing | your Terminal colours | as before | nothing |
 
 - **Real logos**: `build-app.sh` installs a tiny font, `app/logos/MXTmuxLogos.ttf`, in `~/Library/Fonts`. With it the marks in this table become the logos of these products, two characters wide, each in its own colour and without a box. Without it (delete the file, then `settings.sh apply`) the marks stay. The logos are trademarks of their owners; they only name what a tab runs. MX Tmux is not affiliated with them.
@@ -161,14 +173,14 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 ## Hand a task to another model (Claude, ChatGPT, Perplexity)
 Ask a Claude tab to "hand this to ChatGPT", or a Codex tab to "hand this to Claude": each has a skill for it (`./install-skills.sh` installs them: `chatgpt-agent` for Claude Code, `claude-agent` for Codex). Both call one script:
 
-`agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
+`agent.py run <claude|codex|perplexity|antigravity|mistral|grok|ollama|deepseek|jev> [--dir DIR] [--name TEXT] [--mode auto|read|full] [--bg] [--notify] [--timeout MIN] "<brief>"`
 
 - The helper runs in its own detached tmux session `agent-<id>` (watch it: `tmux attach -t agent-<id>`). It never changes the state of the tab that asked.
 - **The answer comes back by itself.** Claude runs the command in the background and is woken up with the answer. A Codex tab uses `--bg`: the answer is typed into that tab as soon as it is idle (never into a permission prompt, never into a plain shell).
 - The helper is told to follow the whole brief, closing steps included (notify, start another agent, deploy), and to name any step it could not do. Helpers can start helpers (3 levels at most).
 - `--mode auto` (default): the helper acts alone and risky actions go through its own model's automatic review. `read` = read-only. `full` = no checks.
 - The dashboard shows one `↳ helper` row per running helper, and for 10 minutes after it ends.
-- **The other models as helpers**: ask a Claude or Codex tab to "ask Antigravity ..." (or Perplexity, Mistral, Grok, Ollama, DeepSeek; skills `*-agent`): `agent.py run antigravity "<question>"`. They get the question as written and return the answer. All but Perplexity answer by themselves. Perplexity does too when its app can be used; otherwise a window on the board opens the question in your browser and takes the answer you copy. `--dir` and `--mode` mean nothing to them, and they cannot start helpers.
+- **The other models as helpers**: ask a Claude or Codex tab to "ask Antigravity ..." (or Perplexity, Mistral, Grok, Ollama, DeepSeek, Jev; skills `*-agent`): `agent.py run antigravity "<question>"`. They get the question as written and return the answer. All but Perplexity answer by themselves. Perplexity does too when its app can be used; otherwise a window on the board opens the question in your browser and takes the answer you copy. `--dir` and `--mode` mean nothing to them, and they cannot start helpers.
 - `agent.py list | result <id> | wait <id> | stop <id>`. Brief, answer and log are kept in `state/agents/<id>/`.
 
 ## File viewer (show a PDF, an image, a page; answer from the window)
@@ -207,7 +219,7 @@ An agent that produced a file, or you from any tab, runs:
 | `style.sh` | borders, state badges, `Ctrl-b C` binding |
 | `dashboard.sh` | the one dashboard: per-pane state, counts, load, for the board it is on (works it out every tick; 2 s while something works or you were active in the last minute, else 5 s) |
 | `llm.sh` | starts Claude Code, Codex, Perplexity, or a shell from the title bar or a new tab |
-| `pplx.py`, `gemini.py`, `mistral.py`, `grok.py`, `ollama_tab.py`, `webchat.py` | our own chat tabs, `ask` (one question), `status`; `webchat.py` is what they share |
+| `pplx.py`, `gemini.py`, `mistral.py`, `grok.py`, `ollama_tab.py`, `jev.py`, `webchat.py` | our own chat tabs, `ask` (one question), `status`; `webchat.py` is what they share |
 | `preview.sh`, `preview/` | throwaway board from this checkout on its own tmux server (mock Claude / ChatGPT screens, real ones through ▷); `capture.sh` + `crop.py` write `docs/llm-look/` |
 | `agent.py`, `skills/`, `install-skills.sh` | hand a task to the other model and bring its answer back; the skills that teach Claude Code and Codex to use it and the file viewer |
 | `view.py` | file viewer: local on-demand server, one window per file that follows its tab, feedback typed into the tab that opened it (`state/view/`) |

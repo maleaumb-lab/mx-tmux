@@ -9,7 +9,7 @@ binary() {
     local candidate=${MT_CLAUDE_BIN:-$HOME/.local/bin/claude}
     if [[ -x $candidate ]]; then print -r -- "$candidate"; else whence -p claude; fi
   elif [[ $1 == perplexity ]]; then print -r -- "$D/pplx.py"
-  elif [[ $1 == (gemini|mistral|grok) ]]; then print -r -- "$D/$1.py"
+  elif [[ $1 == (gemini|mistral|grok|jev) ]]; then print -r -- "$D/$1.py"
   elif [[ $1 == (ollama|deepseek) ]]; then print -r -- "$D/ollama_tab.py"
   else
     local candidate=${MT_CODEX_BIN:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex}
