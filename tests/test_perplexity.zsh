@@ -178,3 +178,20 @@ test_gemini_missing_offers_the_install_and_starts() {
   assert_eq "$(opt $p @llm)" gemini tag || return 1
   assert_has "$(tmux list-keys -T root MouseDown1Control0)" 'gemini || true' 'a refused start shows no raw error'
 }
+
+test_logo_characters_count_one_column_each() {   # Python 3.9 calls them wide; the terminal draws each in one column
+  /usr/bin/python3 -I - "$ROOT" <<'PYTHON'
+import re, subprocess, sys
+root = sys.argv[1]; sys.path.insert(0, root); sys.dont_write_bytecode = True
+logos = "".join(map(chr, range(0x1CE1A, 0x1CE22)))
+def run(name, *args, text):
+    r = subprocess.run(["/usr/bin/python3", f"{root}/{name}", *args], input=text, capture_output=True, text=True, check=True)
+    return [re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l) for l in r.stdout.split("\n")]
+rows = run("banner_render.py", "120", "9", text=f"u\nu\x1eall {logos}\nplain\x1eTODAY\nx")
+assert rows[0].index("TODAY") == rows[1].index("x"), f"third section shifted: {rows[0].index('TODAY')} and {rows[1].index('x')}"
+rows = run("frame.py", "40", "5", "5;220", text=f"all {logos}\nplain")
+assert len({len(l) for l in rows}) == 1, f"frame rows of {[len(l) for l in rows]} columns"
+import act
+assert act.width(logos) == 8 and act.width("\u4e00a") == 3, act.width(logos)
+PYTHON
+}
