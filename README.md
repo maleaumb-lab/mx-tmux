@@ -2,9 +2,9 @@
 
 Run several Claude Code and Codex sessions side by side in tmux, and see which one needs your input. Free and open source (MIT).
 
-[![MX Tmux: Claude Code and Codex sessions in tmux around a dashboard](docs/mx-tmux-board.png)](https://bybeyond.fr/en/apps/mx-tmux)
+[![MX Tmux: Claude Code and Codex sessions in tmux around a dashboard](docs/mx-tmux-board.png)](https://youtu.be/dXy-lKFpoyc)
 
-**[See the 48-second film and the overview](https://bybeyond.fr/en/apps/mx-tmux)** · [en français](https://bybeyond.fr/fr/apps/mx-tmux) · **[Install guide](INSTALL.md)**
+**[▶ Watch the 48-second film on YouTube](https://youtu.be/dXy-lKFpoyc)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
 
 - **Needs input / ready for review**: each tab gets a red or blue badge, the dashboard counts them, and a Mac notification tells you when you are elsewhere.
 - **Claude Code and Codex call each other**: run `./install-skills.sh` once, and one can hand a task to the other. The answer comes back to the tab that asked.
@@ -13,6 +13,8 @@ Run several Claude Code and Codex sessions side by side in tmux, and see which o
 - **Three panels** show the output of any command: deploys, to-do list, tickets.
 
 The app installs under the name **MultitaskTmux**.
+
+**Made by [B&Y Beyond](https://bybeyond.fr/en).** We help small and medium-sized companies win clients and save time: process automation and custom software on one side, market intelligence on the other (SEO and Google Ads audits, visibility in AI assistants, competitor monitoring). See [our automations](https://bybeyond.fr/en/automatisations).
 
 ## The board
 
