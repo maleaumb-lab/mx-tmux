@@ -4,7 +4,7 @@ Run several Claude Code and Codex sessions side by side in tmux, and see which o
 
 [![MX Tmux: Claude Code, Perplexity and Codex side by side in tmux, above a dashboard](docs/mx-tmux-board.png)](https://youtu.be/dXy-lKFpoyc)
 
-**[▶ Watch the 48-second film on YouTube](https://youtu.be/dXy-lKFpoyc)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
+**[▶ Watch the 53-second film on YouTube](https://youtu.be/dXy-lKFpoyc)** · **[Install guide](INSTALL.md)** · [Web page](https://bybeyond.fr/en/apps/mx-tmux) ([français](https://bybeyond.fr/fr/apps/mx-tmux))
 
 The picture shows the **Banner** layout, with the dashboard at the bottom: click **Settings** on the dashboard, then **Layout**.
 
