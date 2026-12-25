@@ -6,8 +6,16 @@ B='BOARD=#{session_name}'
 # one settings read for everything (each settings.sh call costs a jq run)
 v=("${(@f)$("$D/settings.sh" get-many colours.highlight colours.input colours.review colours.working colours.title_active colours.title colours.path alerts.enabled alerts.input.badge alerts.review.badge llm_look.enabled llm_look.strength)}")
 CH=$v[1] CI=$v[2] CR=$v[3] CW=$v[4] CTA=$v[5] CT=$v[6] CP=$v[7] AE=$v[8] BI=$v[9] BR=$v[10] LE=$v[11] LS=$v[12]
-# every tmux command below is queued and sent in two tmux calls (48 process starts -> 2)
-typeset -a Q; tmux() { Q+=("$@" ";"); }
+# every tmux command below is queued and sent in a few tmux calls instead of one each. tmux refuses a call over 16 KB ("command too
+# long") and then does none of it, so a call is sent before it gets there: the length depends on this folder's path and on the models.
+typeset -a Q; typeset -i QN=0
+send() { (( $#Q )) && command tmux "${Q[@]}"; Q=() QN=0; }
+tmux() {
+  setopt localoptions nomultibyte     # lengths in bytes
+  local all="${(j: :)@}"; local -i n=$(( ${#all} + 3 * $# + 2 ))
+  (( QN + n > 14000 )) && send
+  Q+=("$@" ";"); (( QN += n ))
+}
 tmux set -t $S mouse on
 # a selection must reach the Mac clipboard: Apple Terminal ignores tmux's own clipboard escape (OSC 52)
 tmux set -s copy-command 'LC_CTYPE=UTF-8 pbcopy'
@@ -131,7 +139,6 @@ tmux set-hook -t $S window-resized "run-shell \"'$D/layout.sh' resize #{session_
 tmux set -t $S status-left-length 60
 tmux set -t $S status-left '#{?#{==:#{client_key_table},move},#[bg=colour208 fg=colour16 bold] MOVE ←↑↓→ swap · Esc done #[default] ,}#{?#{==:#{client_key_table},resize},#[bg=colour33 fg=colour231 bold] RESIZE ←↑↓→ · Esc done #[default] ,}#{?#{==:#{client_key_table},root},#[fg=colour245] ^b m move · ^b r resize ,}'
 
-command tmux "${Q[@]}"; Q=()   # sent in two calls: tmux refuses one over 16 KB ("command too long")
 
 # ---- drag and drop: grab a tab by its title row (title text and the line next to it, one text row tall),
 # release on another tab: they swap. Drags on other borders still resize. The dashboard never moves.
@@ -165,4 +172,4 @@ for w in Status StatusLeft StatusRight StatusDefault; do tmux bind-key -n MouseD
 tmux set -t $S status 2
 tmux set -t $S 'status-format[0]' '#[fill=default bg=default]#{@frame}'
 tmux set -t $S 'status-format[1]' "$(command tmux show -gv 'status-format[0]')"
-command tmux "${Q[@]}"
+send
