@@ -44,8 +44,8 @@ cut_to() { REPLY="#{?#{e|<=:#{w:$1},$2},$1,#{=/#{e|-:$2,1}/…:$1}}"; }
 FREE='#{e|-:#{pane_width},#{e|+:25,#{e|+:#{?#{==:#{@state},input},3,0},#{?#{@note_flag},3,0}}}}'
 cut_to '#{@name}' '#{?#{e|<:#{pane_width},36},6,#{e|-:#{pane_width},30}}'; NM="#{@label}#{?#{@name}, $REPLY,}"
 LEFT="#{e|-:$FREE,#{w:$NM}}"; cut_to '#{?#{==:#{pane_current_path},$HOME},home,#{b:pane_current_path}}' "$LEFT"; DIRN=${REPLY//\$HOME/$HOME}
-# a tab that needs you has the hand after its face; every other status is only in the boards bar
-[[ $AE == true && $BI == true ]] && M+="#{?#{==:#{@state},input},#[default] ✋,}"
+# a tab that needs you has the hand after its face (a click on it: no answer needed, alerts.sh dismiss); every other status is only in the boards bar
+[[ $AE == true && $BI == true ]] && M+="#{?#{==:#{@state},input},#[default]#[range=control|6] ✋#[norange],}"
 L="${M}#{?pane_active,#[fg=$CTA bold],#[fg=$CT]} $NM#{?#{@note_flag}, 📝,} #[default]"
 L+="#{?#{e|>=:$LEFT,4}, #[fg=$CP]$DIRN #[default],}"
 I='#[align=right]'
@@ -71,10 +71,10 @@ for v in I G SG NB; do for k in ${(k)HV}; do
   : ${(P)v::=${(P)v//"#[range=control|$k]"/"#[range=control|$k]#{?$c,#[bg=colour240 bold],}"}}
 done; done
 TAB="${L}#{?#{==:#{@label},DASHBOARD},${G},#{?#{@slot},,${I}}}"
-# a tab that needs input (red) or a review (blue): on the lit beat (alerts.sh: @al ends with its colour) the whole title row has the alert's colour behind white text
+# a tab that needs input (red) or a review (blue): while @lit (alerts.sh) names a colour, the whole title row has it behind white text
 white() { setopt localoptions extendedglob; REPLY=${1//fg=(colour[0-9]##|\#[0-9a-f](#c6))/fg=colour231}; }; white "$TAB"; LIT=$REPLY
-BG='#{s/fg=/bg=/:pane-border-style}'; LIT="#[$BG fg=colour231 bold]#[push-default]${LIT}#[align=centre]#{R: ,#{pane_width}}"
-tmux set -t $S pane-border-format "#{?#{==:#{@label},NOTE},${NB},#{?#{==:#{@label},SIDEBAR},#[fg=$CT] BOARDS #[default]${SG},#{?#{&&:#{||:#{==:#{@state},input},#{==:#{@state},review}},#{m:*|fg=*,#{@al}}},#{E:@title_lit},${TAB}}}}"
+BG='bg=#{@lit}'; LIT="#[$BG fg=colour231 bold]#[push-default]${LIT}#[align=centre]#{R: ,#{pane_width}}"
+tmux set -t $S pane-border-format "#{?#{==:#{@label},NOTE},${NB},#{?#{==:#{@label},SIDEBAR},#[fg=$CT] BOARDS #[default]${SG},#{?#{@lit},#{E:@title_lit},${TAB}}}}"
 # ⚙ opens the settings window (Ctrl-b S too); the old text menu stays on Ctrl-b G
 # (MT_TEXT_SETTINGS=1, set by preview.sh: the text menu instead; the window always edits the real settings file)
 OPEN="open -a 'MultitaskTmux Settings' >/dev/null 2>&1 ||"; [[ -n $MT_TEXT_SETTINGS ]] && OPEN=""
@@ -93,6 +93,7 @@ tmux bind-key V run-shell -b "'$D/view.py' show '#{pane_id}' >/dev/null 2>&1 || 
 # run-shell expands #{pane_id}/#{session_name}; display-popup alone would not
 tmux bind-key -n MouseDown1Control8 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename tab ' \"$B /usr/bin/python3 '$D/rename.py' '#{pane_id}'\" >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control9 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename board ' \"$B /usr/bin/python3 '$D/rename.py' board\" >/dev/null 2>&1 || true"
+tmux bind-key -n MouseDown1Control6 run-shell -b -t = "'$D/alerts.sh' dismiss '#{pane_id}' >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control4 run-shell -t = "$B '$D/tabs.sh' minimize '#{pane_id}' >/dev/null 2>&1 || true"
 # right click on a tab = hand-over note pop-up (note.py). Sidebar / dashboard / placeholders keep tmux's default right click.
 tmux bind-key -n MouseDown3Pane if -F -t = '#{||:#{m:mt-strip*,#{pane_title}},#{||:#{||:#{||:#{==:#{@label},SIDEBAR},#{==:#{@label},NOTE}},#{==:#{@shared},DASHBOARD}},#{!=:#{@slot},}}}' \
@@ -139,6 +140,8 @@ VS=${MT_STATE:-$HOME/.config/tmux-board/state}/view/server.json
 for h in window-pane-changed session-window-changed client-session-changed client-focus-in; do
   tmux set-hook -t $S "${h}[70]" "run-shell -b \"[ -e '$VS' ] && '$D/view.py' sync >/dev/null 2>&1 || true\""
 done
+# another tab is selected while one is lit: its colours change at once, not at the next scan (2 s)
+tmux set-hook -t $S "window-pane-changed[71]" "if -F '#{P:#{@lit}}' \"run-shell -b \\\"'$D/alerts.sh' apply >/dev/null 2>&1 || true\\\"\""
 # (not for a pop-up: dragging one starts with a resize-pane, and the drag would wait for the check)
 tmux set-hook -t $S after-resize-pane "if -F '#{pane_floating_flag}' '' \"run-shell \\\"$B '$D/lock.sh' check\\\"\""
 tmux set-hook -t $S window-resized "run-shell \"'$D/layout.sh' resize #{session_name}\""

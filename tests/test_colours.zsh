@@ -10,7 +10,7 @@ test_colours_reach_every_board_and_the_dashboard() {
   S set colours.title_active '"colour197"'; S set colours.title '"colour39"'; S apply
   for b in board board-2; do
     f=$(tmux show -v -t $b pane-border-format)
-    assert_has "$f" "#[default] ✋," "$b: the hand, no block behind it" && assert_not_has "$f" "bg=colour135" "$b: no review badge" && assert_has "$f" "#[fg=colour45]#{?" "$b folder" &&
+    assert_has "$f" "#[default]#[range=control|6] ✋#[norange]," "$b: the hand, no block behind it" && assert_not_has "$f" "bg=colour135" "$b: no review badge" && assert_has "$f" "#[fg=colour45]#{?" "$b folder" &&
     assert_has "$f" "fg=colour197 bold" "$b active title" && assert_has "$f" "#[fg=colour39]} #{@label}#{?#{@name}," "$b title" || return 1
   done
   tmux respawn-pane -k -t $p 'sleep 60'; print "review|$(date +%s)|answer" > $MT_STATE/${p#%}; tmux set -p -t $p @state review

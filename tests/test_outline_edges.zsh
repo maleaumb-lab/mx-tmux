@@ -11,7 +11,7 @@ test_outline_moves_nothing_and_goes_when_acknowledged() {
   before=$(widths); outline_on T3; r=$p; outline_on T4
   assert_eq "$(widths)" "$before" 'every box keeps its width, no scrollbar' && assert_eq "$(pv $r pane-border-style)" "fg=colour160" 'the frame of T3' &&
   assert_has "$(edge)" "fg=colour160]" 'its bottom line has the colour of its frame' || return 1
-  A ack $p; A ack $r
+  A dismiss $p; A dismiss $r
   assert_eq "$(pv $r pane-border-style)" "" 'plain frame' && assert_not_has "$(edge)" "colour160" 'plain line'
 }
 
@@ -46,7 +46,7 @@ test_lit_tab_has_its_whole_frame() {
   assert_eq "$(others)|$(tmux display -p -t $b '#{pane_active}')" "$before|1" 'the others keep their colours, the selected tab stays selected' || return 1
   tmux select-pane -t $a; A apply; assert_eq "$(strips_now)" "$(left_of $c)" 'beside a plain tab' || return 1
   tmux select-pane -t $c; A apply; assert_eq "$(strips_now)" '' 'the selected tab has its sides itself' || return 1
-  tmux select-pane -t $b; A ack $c; assert_eq "$(strips_now)" '' 'seen: gone' || return 1
+  tmux select-pane -t $b; A dismiss $c; assert_eq "$(strips_now)" '' 'seen: gone' || return 1
   outline_on T1; assert_eq "$(strips_now | sort -n)" "$(left_of $a; left_of $b)" 'T1 lit: over the line of the bar and that of the selected T2' || return 1
   tmux resize-pane -Z -t $b; A apply; assert_eq "$(strips_now)" '' 'none over a zoomed tab'
 }
@@ -55,7 +55,7 @@ test_strip_blinks_with_its_tab() {
   A apply; for i in {1..60}; do [[ -f $MT_STATE/blink.phase ]] && break; sleep 0.1; done; sleep 1.2
   local seen="" ids=""; for i in {1..12}; do seen+="$(strips_now | cut -d' ' -f2) "; ids+="$(tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_id}') "; sleep 0.17; done
   assert_eq "${(j: :)${(ou)=seen}}|${#${(u)=ids}}" 'fg=colour160 fg=colour220|1' 'red, then the colour of the selected tab, one strip all along' || return 1
-  tmux set -p -t $c @ack 1; sleep 1.3; assert_eq "$(strips_now)" '' 'gone when it stops'
+  tmux set -p -t $c @state working; sleep 1.3; assert_eq "$(strips_now)" '' 'gone when it stops'
 }
 # whatever moves the tabs takes the strips away first: still one step, and they come back in the right place
 test_strips_do_not_disturb_the_layout() {
@@ -91,6 +91,24 @@ test_alert_fills_the_title() {
   title() { tmux display -p -t $1 '#{E:pane-border-format}'; }
   outline_on T3; f=$(title $c); assert_has "$f" '#[bg=colour160 fg=colour231 bold]' 'filled' && assert_has "$f" 'range=control|2' 'still has its buttons' || return 1
   assert_not_has "$(title $a)$(title $b)" 'bg=colour160' 'only that tab' || return 1
-  A ack $c; assert_not_has "$(title $c)" 'bg=colour160' 'seen: plain again' || return 1
+  A dismiss $c; assert_not_has "$(title $c)" 'bg=colour160' 'seen: plain again' || return 1
   S set alerts.review.outline true; tmux set -p -t $c @ack 0; tmux set -p -t $c @state review; A apply; assert_has "$(title $c)" '#[bg=colour27 fg=colour231 bold]' 'blue for a review'
+}
+
+# a blink lasts MT_BLINK_SECS, then the colour stays. Blue (review) until the tab is seen; red (input) until it is answered: in the tab you are in
+# only its title row, elsewhere the whole frame. A click on the hand: no answer needed
+test_colour_stays_after_the_blink() {
+  local a b c R; export MT_BLINK_SECS=0; strip_setup; trap t_teardown EXIT; "$ROOT/style.sh"; tmux select-pane -t $a; S set alerts.input.blink true; S set alerts.input.outline false; S set alerts.review.blink true
+  look() { print -r -- "$(pv $1 pane-border-style)|$(pv $1 @lit)"; }
+  busy $c; busy $b; tmux set -p -t $c @state input \; set -p -t $c @ack 0 \; set -p -t $b @state review \; set -p -t $b @ack 0; A apply
+  assert_eq "$(look $c) $(look $b)" "$R|colour160 fg=colour27|colour27" 'after the blink: steady' || return 1
+  sleep 0.8; assert_eq "$([[ -f $MT_STATE/blink.pid ]] && kill -0 $(<$MT_STATE/blink.pid) 2>/dev/null && print on)" '' 'no blink loop any more' || return 1
+  A ack $b; assert_eq "$(look $b)" '|' 'blue: gone once seen' || return 1
+  A ack $c; assert_eq "$(look $c)" "$R|colour160" 'red: stays, also once seen' || return 1
+  tmux select-pane -t $c; A apply; assert_eq "$(look $c)" '|colour160' 'in it: the title only, the frame is that of the selected tab' || return 1
+  assert_has "$(tmux display -p -t $c '#{E:pane-border-format}')" '#[bg=colour160 fg=colour231 bold]' 'red title' && assert_has "$(tmux display -p -t $c '#{E:pane-border-format}')" 'range=control|6' 'the hand is a button' || return 1
+  tmux select-pane -t $a; A apply; assert_eq "$(look $c)" "$R|colour160" 'left unanswered: all red again' || return 1
+  tmux set -p -t $c @state working; A apply; assert_eq "$(look $c)" '|' 'answered: gone' || return 1
+  tmux set -p -t $c @state input \; set -p -t $c @ack 0; A apply; A dismiss $c; assert_eq "$(look $c)|$(pv $c @state)" '||review' 'dismissed' || return 1
+  assert_has "$(tmux list-keys -T root MouseDown1Control6)" 'dismiss' 'by a click on the hand'
 }

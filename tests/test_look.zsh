@@ -44,7 +44,7 @@ test_look_alert_wins_then_look_returns() {
   tmux set -p -t $a @state input; tmux set -p -t $b @state review; A apply
   assert_eq "$(pv $a window-style)|$(pv $a pane-border-style)" "bg=colour52|fg=colour160" 'the fill replaces the look' &&
   assert_eq "$(pv $b window-style)|$(pv $b pane-border-style)" "$CX|fg=colour27" 'no fill: the outline sits on the look' || return 1
-  A ack $a; assert_eq "$(pv $a window-style)|$(pv $a pane-border-style)" "$CL|" 'seen: look back, outline off'
+  A dismiss $a; assert_eq "$(pv $a window-style)|$(pv $a pane-border-style)" "$CL|" 'seen: look back, outline off'
 }
 # ---- settings
 test_look_settings_defaults_and_switches() {
