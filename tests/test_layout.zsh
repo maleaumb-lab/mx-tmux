@@ -71,3 +71,14 @@ test_layout_menu_and_switch_command() {
   assert_eq "$(S get layout.mode)" banner saved && assert_eq "$(tmux show -v -t board @layout) $(tmux show -v -t board-2 @layout)" "banner banner" 'every board' || return 1
   S height 14 && read _ _ _ h <<< "$(geo $(pid_of DASHBOARD))" && assert_eq "$h" 13 height
 }
+
+# a drag of the pop-up starts with a resize-pane: no lock check then (the drag would wait for it); a tile still gets one
+test_popup_drag_does_not_wait_for_the_lock() {
+  t_setup; trap t_teardown EXIT; export BOARD=board; local b k
+  "$ROOT/tabs.sh" view $(pid_of T1); b=$(tmux list-panes -t '=board:' -f '#{pane_floating_flag}' -F '#{pane_id}')
+  k=$(tmux show-hooks -t board after-resize-pane); assert_has "$k" 'lock.sh' 'the check is there' || return 1
+  assert_has "$k" 'pane_floating_flag' 'guarded' || return 1
+  tmux set-hook -t board after-resize-pane "if -F '#{pane_floating_flag}' '' 'set -g @checked 1'"      # the same guard, a command that can be seen
+  tmux resize-pane -t $b -x 60; assert_eq "$(tmux show -gv @checked 2>/dev/null)" '' 'not for the pop-up' || return 1
+  tmux resize-pane -t $(pid_of SIDEBAR) -x 28; assert_eq "$(tmux show -gv @checked 2>/dev/null)" 1 'for a tile'
+}

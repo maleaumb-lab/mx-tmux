@@ -44,10 +44,10 @@ cut_to() { REPLY="#{?#{e|<=:#{w:$1},$2},$1,#{=/#{e|-:$2,1}/…:$1}}"; }
 FREE='#{e|-:#{pane_width},#{e|+:25,#{e|+:#{?#{==:#{@state},input},3,0},#{?#{@note_flag},3,0}}}}'
 cut_to '#{@name}' '#{?#{e|<:#{pane_width},36},6,#{e|-:#{pane_width},30}}'; NM="#{@label}#{?#{@name}, $REPLY,}"
 LEFT="#{e|-:$FREE,#{w:$NM}}"; cut_to '#{?#{==:#{pane_current_path},$HOME},home,#{b:pane_current_path}}' "$LEFT"; DIRN=${REPLY//\$HOME/$HOME}
+# a tab that needs you has the hand after its face; every other status is only in the boards bar
+[[ $AE == true && $BI == true ]] && M+="#{?#{==:#{@state},input},#[default] ✋,}"
 L="${M}#{?pane_active,#[fg=$CTA bold],#[fg=$CT]} $NM#{?#{@note_flag}, 📝,} #[default]"
 L+="#{?#{e|>=:$LEFT,4}, #[fg=$CP]$DIRN #[default],}"
-# a tab that needs you has the hand after its name; every other status is only in the boards bar
-[[ $AE == true && $BI == true ]] && L+="#{?#{==:#{@state},input},#[default]✋ ,}"
 I='#[align=right]'
 I+='#{?#{||:#{||:#{@view_of},#{@llm_run}},#{!=:#{m/r:^(zsh|bash|fish|sh)$,#{pane_current_command}},1}},,#[fg=colour245]#[range=control|0] ▷ #[norange]#[default]}'   # only where a shell prompt waits
 I+='#[fg=colour245]#[range=control|8] ✎ #[norange]#[default]'
@@ -70,7 +70,11 @@ for v in I G SG NB; do for k in ${(k)HV}; do
   : ${(P)v::=${(P)v//"#[fg=colour245]#[range=control|$k]"/"#[fg=$HV[$k]]#[range=control|$k]"}}
   : ${(P)v::=${(P)v//"#[range=control|$k]"/"#[range=control|$k]#{?$c,#[bg=colour240 bold],}"}}
 done; done
-tmux set -t $S pane-border-format "#{?#{==:#{@label},NOTE},${NB},#{?#{==:#{@label},SIDEBAR},#[fg=$CT] BOARDS #[default]${SG},${L}#{?#{==:#{@label},DASHBOARD},${G},#{?#{@slot},,${I}}}}}"
+TAB="${L}#{?#{==:#{@label},DASHBOARD},${G},#{?#{@slot},,${I}}}"
+# a tab that needs input (red) or a review (blue): on the lit beat (alerts.sh: @al ends with its colour) the whole title row has the alert's colour behind white text
+white() { setopt localoptions extendedglob; REPLY=${1//fg=(colour[0-9]##|\#[0-9a-f](#c6))/fg=colour231}; }; white "$TAB"; LIT=$REPLY
+BG='#{s/fg=/bg=/:pane-border-style}'; LIT="#[$BG fg=colour231 bold]#[push-default]${LIT}#[align=centre]#{R: ,#{pane_width}}"
+tmux set -t $S pane-border-format "#{?#{==:#{@label},NOTE},${NB},#{?#{==:#{@label},SIDEBAR},#[fg=$CT] BOARDS #[default]${SG},#{?#{&&:#{||:#{==:#{@state},input},#{==:#{@state},review}},#{m:*|fg=*,#{@al}}},#{E:@title_lit},${TAB}}}}"
 # ⚙ opens the settings window (Ctrl-b S too); the old text menu stays on Ctrl-b G
 # (MT_TEXT_SETTINGS=1, set by preview.sh: the text menu instead; the window always edits the real settings file)
 OPEN="open -a 'MultitaskTmux Settings' >/dev/null 2>&1 ||"; [[ -n $MT_TEXT_SETTINGS ]] && OPEN=""
@@ -135,12 +139,14 @@ VS=${MT_STATE:-$HOME/.config/tmux-board/state}/view/server.json
 for h in window-pane-changed session-window-changed client-session-changed client-focus-in; do
   tmux set-hook -t $S "${h}[70]" "run-shell -b \"[ -e '$VS' ] && '$D/view.py' sync >/dev/null 2>&1 || true\""
 done
-tmux set-hook -t $S after-resize-pane "run-shell \"$B '$D/lock.sh' check\""
+# (not for a pop-up: dragging one starts with a resize-pane, and the drag would wait for the check)
+tmux set-hook -t $S after-resize-pane "if -F '#{pane_floating_flag}' '' \"run-shell \\\"$B '$D/lock.sh' check\\\"\""
 tmux set-hook -t $S window-resized "run-shell \"'$D/layout.sh' resize #{session_name}\""
 tmux set -t $S status-left-length 60
 tmux set -t $S status-left '#{?#{==:#{client_key_table},move},#[bg=colour208 fg=colour16 bold] MOVE ←↑↓→ swap · Esc done #[default] ,}#{?#{==:#{client_key_table},resize},#[bg=colour33 fg=colour231 bold] RESIZE ←↑↓→ · Esc done #[default] ,}#{?#{==:#{client_key_table},root},#[fg=colour245] ^b m move · ^b r resize ,}'
 
 command tmux "${Q[@]}"; Q=()   # sent in two calls: tmux refuses one over 16 KB ("command too long")
+tmux set -t $S @title_lit "$LIT"
 
 # ---- drag and drop: grab a tab by its title row (title text and the line next to it, one text row tall),
 # release on another tab: they swap. Drags on other borders still resize. The dashboard never moves.

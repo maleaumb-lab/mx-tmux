@@ -34,7 +34,8 @@ test_bottom_line_is_always_there() {
 
 # tabs side by side share one line: a strip in the lit tab's colour lies over it, and no other tab changes colour
 strips_now() { tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_left},#{pane_top},#{pane_width},#{pane_height} #{window-style}'; }
-strip_setup() { t_setup; export MT_ASSUME_ATTACHED=1 BOARD=board; S set layout.banner_height 0; "$ROOT/layout.sh" to banner board; S set alerts.input.blink false; sleep 0.3; R='fg=colour160'
+strip_setup() { export MT_ASSUME_ATTACHED=1; t_setup; export BOARD=board;      # (before: the board's own dashboard scans too, and takes the strips off a board nobody looks at)
+  S set layout.banner_height 0; "$ROOT/layout.sh" to banner board; S set alerts.input.blink false; sleep 0.3; R='fg=colour160'
   a=$(pid_of T1) b=$(pid_of T2) c=$(pid_of T3); }
 left_of() { tmux display -p -t $1 "#{e|-:#{pane_left},1},0,1,#{e|+:#{pane_height},1} ${2:-$R}"; }
 test_lit_tab_has_its_whole_frame() {
@@ -50,9 +51,9 @@ test_lit_tab_has_its_whole_frame() {
   tmux resize-pane -Z -t $b; A apply; assert_eq "$(strips_now)" '' 'none over a zoomed tab'
 }
 test_strip_blinks_with_its_tab() {
-  local a b c R; strip_setup; trap t_teardown EXIT; tmux select-pane -t $b; outline_on T3; S set alerts.input.blink true
-  A apply; sleep 1.2      # (two scans at the very start may each lay one; the next beat takes one off)
-  local i seen="" ids=""; for i in {1..12}; do seen+="$(strips_now | cut -d' ' -f2) "; ids+="$(tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_id}') "; sleep 0.17; done
+  local a b c R i; strip_setup; trap t_teardown EXIT; tmux select-pane -t $b; outline_on T3; S set alerts.input.blink true
+  A apply; for i in {1..60}; do [[ -f $MT_STATE/blink.phase ]] && break; sleep 0.1; done; sleep 1.2
+  local seen="" ids=""; for i in {1..12}; do seen+="$(strips_now | cut -d' ' -f2) "; ids+="$(tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_id}') "; sleep 0.17; done
   assert_eq "${(j: :)${(ou)=seen}}|${#${(u)=ids}}" 'fg=colour160 fg=colour220|1' 'red, then the colour of the selected tab, one strip all along' || return 1
   tmux set -p -t $c @ack 1; sleep 1.3; assert_eq "$(strips_now)" '' 'gone when it stops'
 }
@@ -82,4 +83,14 @@ test_popup_does_not_stay_lit() {
   assert_eq "$(tmux display -p -t $c '#{pane_floating_flag}')|$(pv $c pane-border-style)|$(pv $c pane-active-border-style)" '1||' 'no alert frame in the pop-up' || return 1
   assert_eq "$(pv $c window-style)" '' 'nor its fill' || return 1
   "$ROOT/tabs.sh" view $c; tmux select-pane -t $(pid_of T1); A apply; assert_eq "$(pv $c pane-border-style)" 'fg=colour160' 'lit again on the board'
+}
+
+# a tab that needs input or a review: its title row is filled with the alert's colour, white text; not once seen; the buttons stay
+test_alert_fills_the_title() {
+  local a b c R f; strip_setup; trap t_teardown EXIT; "$ROOT/style.sh"; tmux select-pane -t $b
+  title() { tmux display -p -t $1 '#{E:pane-border-format}'; }
+  outline_on T3; f=$(title $c); assert_has "$f" '#[bg=colour160 fg=colour231 bold]' 'filled' && assert_has "$f" 'range=control|2' 'still has its buttons' || return 1
+  assert_not_has "$(title $a)$(title $b)" 'bg=colour160' 'only that tab' || return 1
+  A ack $c; assert_not_has "$(title $c)" 'bg=colour160' 'seen: plain again' || return 1
+  S set alerts.review.outline true; tmux set -p -t $c @ack 0; tmux set -p -t $c @state review; A apply; assert_has "$(title $c)" '#[bg=colour27 fg=colour231 bold]' 'blue for a review'
 }

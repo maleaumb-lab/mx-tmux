@@ -24,7 +24,7 @@ vars() {   # v (of load) -> the variables of a scan
   EN=$v[1]; F_input=$v[2] O_input=$v[3] B_input=$v[4] C_input=$v[5]; F_review=$v[6] O_review=$v[7] B_review=$v[8] C_review=$v[9]
   LK=0; [[ $v[10] == true && $v[11] == full ]] && LK=1
 }
-typeset -a Q
+typeset -a Q; LOOP=0
 # Tabs side by side share one line, and tmux gives it one colour: the selected tab's, else that of the tab on its left. So a lit tab would miss a side,
 # and that colour cannot change without the neighbour's other lines. A strip lies over the shared line instead while the tab is lit: a floating
 # pane without a border, one column wide, titled "mt-strip,<lit tab>,<neighbour>,<x>,<y>,<height>,<its first character>"; it has the lit tab's colour, or the
@@ -106,7 +106,7 @@ scan() {
   for x k in ${(kv)HAVE}; do [[ -n ${WANT[$x]} ]] || q kill-pane -t ${k%% *}; done
   for x k in ${(kv)WANT}; do   # last: should one fail, everything else is done
     if [[ -n ${HAVE[$x]} ]]; then [[ ${HAVE[$x]#* } == "$k" ]] || q set -p -t ${HAVE[$x]%% *} window-style "$k"
-    else
+    elif (( ! LOOP )); then
       e=(${(s:,:)x}); q new-pane -d -B none -T "$x" -s "$k" -t $e[2] -x 1 -y $e[6] -X $e[4] -Y $e[5] \
         /bin/sh -c 'printf "\033[?25l%s" "$1"; i=$2; while [ $((i-=1)) -gt 0 ]; do printf "\n│"; done; exec sleep 2147483' strip $e[7] $e[6]
     fi
@@ -114,12 +114,14 @@ scan() {
   (( ${#Q} )) && tmux "${Q[@]}" 2>/dev/null
   BLINKING=$blinking
 }
+looping() { [[ -f $ST/blink.pid ]] && kill -0 $(<$ST/blink.pid) 2>/dev/null; }
 start_blink() {
-  [[ -f $ST/blink.pid ]] && kill -0 $(<$ST/blink.pid) 2>/dev/null && return
+  looping && return
   ( "$R/alerts.sh" blink "$ST" </dev/null >/dev/null 2>&1 & )   # state dir on the command line: tells boards' loops apart
 }
 case $1 in
   apply)
+    looping && LOOP=1      # the loop lays the strips: two scans at once would each lay one
     load; scan 1; (( BLINKING )) && start_blink; true ;;
   ack)
     tmux set -p -t $2 @ack 1; load; scan 1; true ;;

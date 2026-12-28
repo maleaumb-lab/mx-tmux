@@ -118,7 +118,8 @@ var ticks = 0
 while true {
     autoreleasepool {
         let m = NSEvent.mouseLocation
-        if m != last { last = m; show(look(m)) }
+        if m != last, NSEvent.pressedMouseButtons == 0 { last = m;      // (not during a drag: every change redraws the window)
+            show(look(m)) }
     }
     ticks += 1
     if ticks % 25 == 0, kill(parent, 0) != 0 { show(""); exit(0) }
