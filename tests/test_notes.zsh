@@ -40,24 +40,23 @@ test_saved_note_pins_a_card_that_never_takes_focus_and_is_not_a_tab() {
 test_dashboard_has_one_button_per_tab_and_no_note_text() {
   t_setup; trap t_teardown EXIT
   local p=$(pid_of T1) q=$(pid_of T3) d=$(live DASHBOARD | cut -d' ' -f2) out
-  print -r -- 'Call Maxime back' | "$ROOT/note.sh" set $p; print -r -- 'Other note' | "$ROOT/note.sh" set $q; sleep 1
-  tmux send-keys -t $d r; sleep 1.5; out=$(tmux capture-pane -p -t $d)
+  print -r -- 'Call Maxime back' | "$ROOT/note.sh" set $p; print -r -- 'Other note' | "$ROOT/note.sh" set $q; till 5 '(( $(cards) == 2 ))'
+  till 6 '[[ $(dash "Note: shown" | grep -c "Note: shown") == 2 ]]'; out=$(tmux capture-pane -p -t $d)
   assert_eq "$(print -r -- $out | grep -c 'Note: shown')" 2 'one button per tab with a note' || return 1
   [[ $out != *'Call Maxime back'* && $out != *'Other note'* ]] || { print 'the dashboard lists note text'; return 1; }
-  button_click $d 'T1.*Note: shown'; sleep 1
+  button_click $d 'T1.*Note: shown'; till 5 '(( $(cards) == 1 ))'
   assert_eq "$(cards)" 1 'the click hid only T1 card' || return 1
   assert_eq "$(tmux show -p -v -t $p @note_show)" 0 'T1 hidden' || return 1
   assert_eq "$(tmux show -p -v -t $q @note_show)" 1 'T3 still shown' || return 1
-  tmux send-keys -t $d r; sleep 1.5
-  assert_has "$(tmux capture-pane -p -t $d)" 'Note: hidden' 'button says hidden' || return 1
-  button_click $d 'T1.*Note: hidden'; sleep 1
+  assert_has "$(dash 'Note: hidden')" 'Note: hidden' 'button says hidden' || return 1
+  button_click $d 'T1.*Note: hidden'; till 5 '(( $(cards) == 2 ))'
   assert_eq "$(cards)" 2 'shown again'
 }
 
 test_card_border_has_only_hide_new_delete_and_they_work() {
   t_setup; trap t_teardown EXIT
   local p=$(pid_of T1) c b
-  print -r -- 'x' | "$ROOT/note.sh" set $p; sleep 1; c=$(tmux show -p -v -t $p @note_card)
+  print -r -- 'x' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 1 ))'; c=$(tmux show -p -v -t $p @note_card)
   b=$(tmux display -p -t $c '#{T:pane-border-format}')
   assert_has "$b" 'Hide' hide || return 1; assert_has "$b" 'New' new || return 1; assert_has "$b" 'Delete' delete || return 1
   [[ $b != *'◉'* && $b != *'✎'* && $b != *'⇱'* && $b != *'⌃'* ]] || { print "tab icons still on the card: $b"; return 1; }
@@ -67,10 +66,9 @@ test_card_border_has_only_hide_new_delete_and_they_work() {
   assert_has "$(tmux list-keys -T root MouseDown1Control1)" 'tabs.sh' 'a tab keeps its + button' || return 1
   "$ROOT/note.sh" border hide $c; sleep 0.5
   assert_eq "$(cards)" 0 'the Hide button hides the card' || return 1
-  "$ROOT/note.sh" show $p; sleep 1; c=$(tmux show -p -v -t $p @note_card)
-  "$ROOT/note.sh" delete $p $c; sleep 0.3
+  "$ROOT/note.sh" show $p; till 5 '(( $(cards) == 1 ))'; c=$(tmux show -p -v -t $p @note_card)
+  "$ROOT/note.sh" delete $p $c; till 2 '[[ "$(tmux display -p -t $c "#{T:pane-border-format}")" == *"Delete?"* ]]' || { print 'armed label missing'; return 1; }
   assert_eq "$("$ROOT/note.sh" get $p)" x 'the first click only arms delete' || return 1
-  assert_has "$(tmux display -p -t $c '#{T:pane-border-format}')" 'Delete?' 'armed label' || return 1
   "$ROOT/note.sh" delete $p $c; sleep 0.5
   assert_eq "$("$ROOT/note.sh" get $p)" '' 'the second click deletes the note' || return 1
   assert_eq "$(cards)" 0 'and its card'
@@ -90,7 +88,7 @@ test_card_does_not_blink_and_never_moves_the_focus() {
   t_setup; trap t_teardown EXIT
   local p=$(pid_of T1) q=$(pid_of T3) c c2 i
   tmux select-pane -t $q
-  print -r -- 'x' | "$ROOT/note.sh" set $p; sleep 1; c=$(tmux show -p -v -t $p @note_card)
+  print -r -- 'x' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 1 ))'; c=$(tmux show -p -v -t $p @note_card)
   assert_eq "$(tmux list-panes -s -f '#{pane_active}' -F '#{pane_id}' | head -1)" $q 'saving a note in T1 leaves the user in T3' || return 1
   for i in 1 2 3; do "$ROOT/note.sh" sync $p; sleep 0.3; done
   c2=$(tmux show -p -v -t $p @note_card)
@@ -98,5 +96,7 @@ test_card_does_not_blink_and_never_moves_the_focus() {
   assert_eq "$(tmux list-panes -s -f '#{pane_active}' -F '#{pane_id}' | head -1)" $q 'and still the same focus' || return 1
   tmux resize-pane -t $p -x 40; sleep 0.5; "$ROOT/note.sh" sync $p; sleep 0.5
   [[ $(tmux show -p -v -t $p @note_card) != "$c" ]] || { print 'the card did not follow its tab'; return 1; }
-  assert_eq "$(tmux list-panes -s -f '#{pane_active}' -F '#{pane_id}' | head -1)" $q 'following the tab keeps the focus too'
+  assert_eq "$(tmux list-panes -s -f '#{pane_active}' -F '#{pane_id}' | head -1)" $q 'following the tab keeps the focus too' || return 1
+  tmux resize-pane -t $p -x 50; for i in 1 2 3; do "$ROOT/note.sh" sync $p & done; wait
+  assert_eq "$(cards)" 1 'several redraws at once: still one card'
 }

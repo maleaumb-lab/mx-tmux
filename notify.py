@@ -170,11 +170,15 @@ def main():
     sep = "\x1f"
     info = tmux("display", "-p", "-t", pane, sep.join(
         ["#{session_name}", "#{@task_name}", "#{session_attached}", "#{pane_active}", "#{window_active}", "#{@label}", "#{@name}",
-         "#{@shared}#{@slot}"])).rstrip("\n")
+         "#{@shared}#{@slot}", "#{@min_board}"])).rstrip("\n")
     f = info.split(sep)
     if len(f) < 8:
         return   # the pane is gone
     session, task, attached, pane_active, win_active, label, name, fixture = f[:8]
+    minimized = f[8] if len(f) > 8 else ""
+    if minimized:   # a minimized tab (tabs.sh minimize) waits in a hidden session: name its board, the click restores it first
+        session, attached = minimized, "0"
+        task = tmux("display", "-p", "-t", "=" + minimized + ":", "#{@task_name}").strip()
     if fixture or label in ("SIDEBAR", "DASHBOARD"):
         return   # the boards bar, the dashboard, the CRM box and their placeholders are not tabs
     looking = (front_app() == "Terminal" and (attached.isdigit() and int(attached) > 0)
@@ -195,7 +199,7 @@ def main():
             pass
     except OSError:
         pass
-    board = task or session
+    board = task or ("board-1" if session == "board" else session)     # as in the boards bar
     title = "MultitaskTmux · " + board
     body = (label or pane) + (" · " + name if name else "") + ": " + text
     # what the tab wants, and the button when it can be applied from here
@@ -207,6 +211,10 @@ def main():
         if actions != "false" and not (lkind == "git" and auto_git == "true"):   # typed by itself: a second banner says "ran: ..."
             action = {"permission": "Allow once", "git": "Run"}.get(lkind, "")
     click, steps = click_command(session, pane), click_steps(session, pane)
+    if minimized:
+        tabs = os.path.join(HERE, "tabs.sh")
+        click = f"BOARD={shlex.quote(minimized)} {shlex.quote(tabs)} restore {shlex.quote(pane)}; " + click
+        steps.insert(0, [tabs, "restore", pane])
     group = "mt-" + pane.lstrip("%")
     if state == "view":              # the click also shows the viewer window (the tab may already be the selected one)
         st = os.environ.get("MT_STATE")

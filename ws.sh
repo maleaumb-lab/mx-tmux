@@ -10,6 +10,7 @@
 #   ws.sh close <board> [client]    first call arms for 3 s, second closes (asks if something still runs)
 #   ws.sh click <row> <col> [client] [pane]   a click in the sidebar
 #   ws.sh dash-click <row> <col> [client] <pane>   a click in the dashboard (its "✓ allow" / "▶ run" buttons)
+#   ws.sh fold <board>              fold / open it in the bar: a folded board shows its name alone (@folded)
 #   ws.sh move <board> up|down      one place up / down in the bar (kept in @order; session names never change)
 #   ws.sh rename <board> [client]   the rename box for that board's name (@task_name)
 #   ws.sh adopt                     migrate boards created before the sidebar existed (idempotent)
@@ -64,8 +65,8 @@ check_crm() {  # the CRM box was quit (q) or closed: its pane is a plain tab aga
   resnap
 }
 
-place() {  # place <board> : the live panes move into <board>'s slots. Sets MOVED and TOUCHED (boards whose panes changed)
-  local s=$1 kind r rs pid sl
+place() {  # place <board> [tmux command ...] : the live panes move into <board>'s slots. Sets MOVED and TOUCHED (boards whose panes changed)
+  local s=$1 kind r rs pid sl; shift; local -a mv then=("$@")
   MOVED=0; TOUCHED=()
   resnap; check_crm
   for kind in $KINDS; do
@@ -76,12 +77,12 @@ place() {  # place <board> : the live panes move into <board>'s slots. Sets MOVE
       continue
     fi
     [[ $rs == $s ]] && continue
-    tmux swap-pane -d -s $r -t $sl 2>/dev/null || continue
-    (( MOVED++ ))
-    if [[ $rs == $MT_PARK ]]; then tmux kill-pane -t $sl; else TOUCHED+=($rs); fi
+    mv+=(swap-pane -d -s $r -t $sl ';'); (( MOVED++ ))
+    if [[ $rs == $MT_PARK ]]; then mv+=(kill-pane -t $sl ';'); else TOUCHED+=($rs); fi
   done
   (( MOVED )) && TOUCHED+=($s)
   TOUCHED=(${(u)TOUCHED})
+  (( $#mv + $#then )) && tmux "${mv[@]}" "${then[@]}" 2>/dev/null      # one call = one redraw: the board comes on screen with its bar in place
   resnap
 }
 post() {  # once per switch, what every dashboard used to redo every 2 s: labels, lock, look
@@ -111,11 +112,10 @@ park() {  # park <live pane> <kind> : the live pane goes to the hidden session; 
 switch() {
   local s=$1 c=$2
   exists "$s" || { msg "No board $s"; return 1; }
-  lock; { place $s } always { unlock }
   [[ -n $c ]] || c=$(a_client)
-  [[ -n $c ]] && tmux switch-client -c "$c" -t "=$s" 2>/dev/null
   # showing a board is not input: an alert there is only seen once a key or click lands in its tab
-  tmux set -t "=$s:" @focus_at $(( EPOCHSECONDS + 1 ))
+  local -a show=(set -t "=$s:" @focus_at $(( EPOCHSECONDS + 1 ))); [[ -n $c ]] && show+=(';' switch-client -c "$c" -t "=$s")
+  lock; { place $s "${show[@]}" } always { unlock }
   wake; post $TOUCHED
 }
 switch_n() { local -a b=($(boards)); [[ -n ${b[$1]} ]] && switch ${b[$1]} "$2"; }
@@ -154,13 +154,13 @@ close() {
   (( $(boards | wc -l) > 1 )) || { msg "The last board stays open"; return 1; }
   if [[ $(tmux show -v -t "=$s:" @ws_armed 2>/dev/null) != 1 ]]; then   # first click: "✕ Close?" for 3 s
     tmux set -t "=$s:" @ws_armed 1; resnap; wake
-    ( sleep 3; tmux set -u -t "=$s:" @ws_armed 2>/dev/null; "$R/ws.sh" wake ) </dev/null >/dev/null 2>&1 &!
+    ( sleep ${MT_ARM_SECS:-3}; tmux set -u -t "=$s:" @ws_armed 2>/dev/null; "$R/ws.sh" wake ) </dev/null >/dev/null 2>&1 &!
     return 0
   fi
   tmux set -u -t "=$s:" @ws_armed
   n=$(busy_tabs $s)
   if (( n > 0 )); then
-    name=$(tmux show -v -t "=$s:" @task_name 2>/dev/null); name=${${name:-$s}//[\"\'\$\`\\;#]/}
+    name=$(tmux show -v -t "=$s:" @task_name 2>/dev/null); name=${${name:-${s/%board/board-1}}//[\"\'\$\`\\;#]/}
     local -a ask=(confirm-before)
     [[ -n $c ]] && ask+=(-t "$c")
     ask+=(-p "Close board $name? $n tab(s) still run something (y/n)" "run-shell \"'$R/ws.sh' kill $s '$c' >/dev/null 2>&1 || true\"")
@@ -192,12 +192,19 @@ kill_board() {  # the live panes leave first; every window looking at the board 
     [[ -z $(tmux list-clients -t "=$s" -F x 2>/dev/null) ]] || return 1
     for p in $(print -r -- "$SNAP" | awk -F'|' -v s=$s '$2==s{print $1}'); do rm -f "$ST/${p#%}" "$ST/${p#%}.status.json" "$ST/${p#%}.produced" "$ST/${p#%}.last" "$ST/${p#%}".applied.*(N); done
     rm -f "$ST/git.$s"
+    for p in $(tmux list-panes -s -t "=$MT_MIN" -F '#{pane_id} #{@min_board}' 2>/dev/null | awk -v s=$s '$2==s{print $1}'); do   # its minimized tabs go with it
+      rm -f "$ST/${p#%}" "$ST/${p#%}.status.json" "$ST/${p#%}.produced" "$ST/${p#%}.last" "$ST/${p#%}".applied.*(N); tmux kill-pane -t $p
+    done
     tmux kill-session -t "=$s"
     resnap
   } always { unlock }
   post $other; wake
 }
 
+fold() {  # fold <board> : ⌵ / > in the bar
+  if [[ $(tmux show -v -t "=$1:" @folded 2>/dev/null) == 1 ]]; then tmux set -u -t "=$1:" @folded; else tmux set -t "=$1:" @folded 1; fi
+  resnap; wake
+}
 move() {  # move <board> up|down : swap with its neighbour in the bar; every board then carries its place in @order
   local s=$1 d=$2 i j t; local -a b=($(boards))
   i=${b[(i)$s]}; (( i <= $#b )) || return 1
@@ -217,11 +224,6 @@ rename() {  # rename <board> [client] : the rename box (rename.py), for any boar
   [[ -n $c ]] || return 1
   tmux "${box[@]}" 2>/dev/null; resnap; wake
 }
-apply() {  # apply <pane> <id> <source> [client] : act.py checks everything again and says why when it does nothing
-  local out; out=$(/usr/bin/python3 -I "$R/act.py" click "$1" "$2" "$3" 2>/dev/null)
-  [[ -n $out ]] && { if [[ -n $4 ]]; then tmux display-message -c "$4" -- "$out" 2>/dev/null; else msg "$out"; fi; }
-  resnap; wake
-}
 dash_click() {
   local out; out=$(/usr/bin/python3 -I "$R/act.py" dash "$4" "$1" "$2" 2>/dev/null)
   [[ -n $out ]] || return 0
@@ -229,6 +231,13 @@ dash_click() {
   resnap; wake
 }
 
+goto_tab() {  # goto_tab <board> <pane> [client] : show the board with that tab selected; you asked for it, so its alert counts as seen
+  switch $1 "$3"
+  [[ -n $2 ]] || return 0
+  tmux select-pane -t $2 2>/dev/null || return 0
+  [[ $(tmux display -p -t $2 '#{@state}') == (input|review) ]] && tmux set -p -t $2 @ack 1
+  wake
+}
 click() {  # rows come from mt_rows (the same map the bar draws from); buttons only count when state/bar.map says they were drawn
   local y=$1 x=$2 c=$3 p=$4 n s w h kind row hit rs pid
   resnap
@@ -240,29 +249,28 @@ click() {  # rows come from mt_rows (the same map the bar draws from); buttons o
   read -r p rs pid <<< "$(real SIDEBAR)"; read -r w h <<< "$(tmux display -p -t ${p:-$BOARDS[1]} '#{pane_width} #{pane_height}')"
   [[ -n $p && $h == <-> ]] || h=200
   mt_rows $h
-  row=${ROWS[y+1]}; kind=${row%%|*}; s=${row#*|}
+  row=${ROWS[y+1]}; kind=${row%%|*}; s=${${row#*|}%%|*}
   local -a map; [[ -r $ST/bar.map ]] && map=("${(@f)$(<$ST/bar.map)}")
   case $kind in
     name)
+      (( x < 2 )) && { fold $s; return; }
       local zone=3; [[ $(tmux show -v -t "=$s:" @ws_armed 2>/dev/null) == 1 ]] && zone=10   # armed: the whole red "✕ Close?"
-      if (( n > 1 && x >= w - zone )); then close $s "$c"; else switch $s "$c"; fi ;;
-    status)   # the board on screen: ✎ ▲ ▼ in the last 7 columns (or packed in the last 3 when the badges need the room)
-      hit="$y|ctl|$s"
-      if [[ $s == $HERE ]] && (( ${map[(Ie)$hit]} && x >= w - 7 )); then
-        if (( x <= w - 6 )); then rename $s "$c"
-        elif (( n > 1 && x <= w - 4 )); then move $s up
-        elif (( n > 1 )); then move $s down; fi
-      elif [[ $s == $HERE ]] && hit="$y|ctc|$s" && (( ${map[(Ie)$hit]} && x >= w - 3 )); then   # packed: ✎▲▼, one column each
-        if (( x == w - 3 )); then rename $s "$c"
-        elif (( n > 1 && x == w - 2 )); then move $s up
-        elif (( n > 1 )); then move $s down; fi
-      else switch $s "$c"; fi ;;
-    act)      # the button, exactly as it was drawn (same row, pane and id); the rest of the row shows the board
-      for hit in $map ""; do [[ $hit == "$y|act|"* ]] && break; done
-      local -a f=("${(@s:|:)hit}")
-      if [[ -n $hit && ${B_ACT[$s]} == "$f[3]"$'\t'"$f[4]"$'\t'* ]] && (( x <= f[5] )); then apply $f[3] $f[4] bar "$c"
-      else switch $s "$c"; fi ;;
+      if (( n > 1 && x >= w - zone )); then close $s "$c"; return; fi
+      # ✎ ▲ ▼ as drawn: "y|ctl|board|column of ✎|columns from one to the next"; the blank before an icon counts as the icon
+      for hit in $map ""; do [[ $hit == "$y|ctl|$s|"* ]] && break; done
+      local -a f=("${(@s:|:)hit}"); local step=${f[5]:-1} k=-1
+      [[ -n $hit ]] && (( x >= f[4] - 1 )) && k=$(( (x - f[4] + step - 1) / step ))
+      if (( k < 0 )); then switch $s "$c"
+      elif (( k == 0 || n == 1 )); then rename $s "$c"
+      elif (( k == 1 )); then move $s up
+      else move $s down; fi ;;
+    tab) goto_tab $s "${row##*|}" "$c" ;;
+    sum) switch $s "$c" ;;
     git) switch $s "$c" ;;
+    min)     # a minimized tab goes back into its board by its ↗ only
+      for hit in $map ""; do [[ $hit == "$y|min|${row##*|}|"* ]] && break; done
+      [[ -n $hit ]] && (( x >= ${hit##*|} )) || return 0
+      BOARD=$s "$R/tabs.sh" restore "${row##*|}" "$c" >/dev/null 2>&1 ;;
     new) new "" "$c" >/dev/null ;;
   esac
 }
@@ -329,7 +337,7 @@ adopt() {  # boards made before the sidebar: add the column, keep ONE dashboard 
   local -a ord
   ord=(${(f)"$(tmux ls -F '#{?session_attached,1,0}|#{session_activity}|#{session_name}' 2>/dev/null | awk -F'|' '$3 ~ /^board/' | sort -t'|' -k1,1nr -k2,2nr | cut -d'|' -f3-)"})
   (( $#ord )) || return 0
-  w=$("$R/settings.sh" get sidebar.width); [[ $w == <16-40> ]] || w=22
+  w=$("$R/settings.sh" get sidebar.width); [[ $w == <16-40> ]] || w=30
   lock
   {
     for s in $ord; do
@@ -387,7 +395,7 @@ placeholder() {  # runs in a slot pane: a dim line saying where the live pane is
   local kind=$1 where
   printf '\e[?25l\e[?7l'
   while true; do
-    where=$(tmux list-panes -a -f "#{==:#{@shared},$kind}" -F '#{?#{==:#{session_name},'$MT_PARK'},,#{?#{@task_name},#{@task_name},#{session_name}}}' 2>/dev/null | head -1)
+    where=$(tmux list-panes -a -f "#{==:#{@shared},$kind}" -F '#{?#{==:#{session_name},'$MT_PARK'},,#{?#{@task_name},#{@task_name},#{?#{==:#{session_name},board},board-1,#{session_name}}}}' 2>/dev/null | head -1)
     printf '\e[H\e[2J\e[38;5;242m'
     case $kind in
       SIDEBAR)   print -rn -- $'\n boards are on\n '"${where:-another board}"$'\n\n click here to\n bring them back' ;;
@@ -409,6 +417,7 @@ case $1 in
   click) click "$2" "$3" "$4" "$5" ;;
   dash-click) dash_click "$2" "$3" "$4" "$5" ;;
   move) move "$2" "$3" ;;
+  fold) fold "$2" ;;
   rename) rename "$2" "$3" ;;
   adopt) adopt ;;
   list) list ;;

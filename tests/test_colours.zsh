@@ -1,15 +1,30 @@
 S() { "$ROOT/settings.sh" "$@"; }
-test_border_format_uses_setting() {
-  t_setup; trap t_teardown EXIT
-  S set colours.input '"colour196"' && S apply
-  assert_has "$(tmux show -v -t board pane-border-format)" "bg=colour196" input-colour
+test_colours_reach_every_board_and_the_dashboard() {
+  t_setup; t_board board-2 4; trap t_teardown EXIT
+  local b f p=$(pid_of T1)
+  f=$(tmux display -p -t $(pid_of DASHBOARD) '#{E:pane-border-format}')
+  assert_has "$f" "⚙ Settings" 'the dashboard has the button' && assert_has "$f" "bg=#3d3214" 'in its gold box' &&
+  assert_not_has "$(tmux display -p -t $p '#{E:pane-border-format}')" "⚙ Settings" 'a tab has not' &&
+  assert_has "$(tmux show -v -t board pane-border-format)" "#[fg=colour211]#{?" 'pink folder by default' || return 1
+  S set colours.input '"colour196"'; S set colours.review '"colour135"'; S set colours.path '"colour45"'
+  S set colours.title_active '"colour197"'; S set colours.title '"colour39"'; S apply
+  for b in board board-2; do
+    f=$(tmux show -v -t $b pane-border-format)
+    assert_has "$f" "#[default]✋ ," "$b: the hand, no block behind it" && assert_not_has "$f" "bg=colour135" "$b: no review badge" && assert_has "$f" "#[fg=colour45]#{?" "$b folder" &&
+    assert_has "$f" "fg=colour197 bold" "$b active title" && assert_has "$f" "#[fg=colour39]} #{@label}#{?#{@name}," "$b title" || return 1
+  done
+  tmux respawn-pane -k -t $p 'sleep 60'; print "review|$(date +%s)|answer" > $MT_STATE/${p#%}; tmux set -p -t $p @state review
+  assert_has "$(dash -e '48;5;135')" "48;5;135" 'dashboard badge' || return 1
+  S set colours.review '"red"'      # a name is no dashboard colour: the default, and nothing is run by accident
+  f=$(dash -e $'\e[48;5;27m'); assert_has "$f" $'\e[48;5;27m' fallback && assert_not_has "$f" "command not found" stray
 }
-test_apply_reaches_all_boards() {
-  t_setup; trap t_teardown EXIT
-  t_board board-2 4
-  S set colours.review '"colour135"' && S apply
-  assert_has "$(tmux show -v -t board pane-border-format)" colour135 board &&
-  assert_has "$(tmux show -v -t board-2 pane-border-format)" colour135 board-2
+test_colour_defaults_hex_and_menus() {
+  t_env; trap t_teardown EXIT
+  assert_eq "$(S get colours.review) $(S get colours.path)" "colour27 colour211" defaults || return 1
+  source "$ROOT/mt.zsh"; assert_eq "$(mt_sgr '#ff8800' '5;160')" "2;255;136;0" hex || return 1
+  local out=$(MT_DRYRUN=1 S menu colours)
+  assert_has "$out" "display-menu" menu && assert_has "$out" "Input" input && assert_has "$out" "Folder name" folder || return 1
+  out=$(MT_DRYRUN=1 S menu colour colours.input); assert_has "$out" "Custom" custom && assert_has "$out" "colour196" swatch
 }
 test_custom_invalid_colour_rejected() {
   t_env; trap t_teardown EXIT
@@ -17,55 +32,11 @@ test_custom_invalid_colour_rejected() {
   S validate rde && { print "rde accepted"; return 1; }
   S validate '#ff8800' && S validate colour45 && S validate red
 }
-test_dashboard_title_has_settings() {
-  t_setup; trap t_teardown EXIT
-  d=$(pid_of DASHBOARD)
-  assert_has "$(tmux display -p -t $d '#{E:pane-border-format}')" "⚙ Settings" dash-title &&
-  assert_not_has "$(tmux display -p -t $(pid_of T1) '#{E:pane-border-format}')" "⚙ Settings" t1-title
-}
 test_reset() {
   t_env; trap t_teardown EXIT
   S set colours.input '"colour1"' && S reset
   [[ ! -f $MT_SETTINGS ]] || { print "file still there"; return 1; }
   assert_eq "$(S get colours.input)" colour160 default
-}
-test_menu_builds() {
-  t_setup; trap t_teardown EXIT
-  # display-menu needs a client; dry-run prints the command it would run
-  out=$(MT_DRYRUN=1 S menu colours)
-  assert_has "$out" "display-menu" menu && assert_has "$out" "Input" input-item
-  out=$(MT_DRYRUN=1 S menu colour colours.input)
-  assert_has "$out" "Custom" custom && assert_has "$out" "colour196" swatch
-}
-test_dashboard_badge_uses_setting() {
-  t_setup; trap t_teardown EXIT
-  S set colours.input '"colour196"'
-  p=$(pid_of T1); tmux respawn-pane -k -t $p 'sleep 60'; sleep 0.3
-  print "input|$(date +%s)|question" > $MT_STATE/${p#%}; tmux set -p -t $p @state input
-  sleep 2.5
-  assert_has "$(tmux capture-pane -p -e -t $(pid_of DASHBOARD))" "48;5;196" dashboard-badge
-}
-test_dashboard_hex_colour_code() {
-  t_env; trap t_teardown EXIT
-  S set colours.input '"#ff8800"'
-  source "$ROOT/mt.zsh"; grep -q 'mt_sgr "$v\[1\]"' "$ROOT/dashboard.sh" || { print "dashboard no longer converts its colours with mt_sgr"; return 1; }
-  assert_eq "$(mt_sgr "$(S get colours.input)" '5;160')" "2;255;136;0" hex
-}
-test_review_default_is_deeper_blue() {
-  t_env; trap t_teardown EXIT
-  assert_eq "$(S get colours.review)" colour27 review-default
-}
-test_path_colour_pink_and_settable() {
-  t_setup; trap t_teardown EXIT
-  assert_eq "$(S get colours.path)" colour211 default-pink &&
-  assert_has "$(tmux show -v -t board pane-border-format)" "#[fg=colour211]#{b:pane_current_path}" pink || return 1
-  S set colours.path '"colour45"'; S apply
-  assert_has "$(tmux show -v -t board pane-border-format)" "#[fg=colour45]#{b:pane_current_path}" settable &&
-  assert_has "$(MT_DRYRUN=1 S menu colours)" "Folder name" in-menu
-}
-test_settings_button_gold_box() {
-  t_setup; trap t_teardown EXIT
-  assert_has "$(tmux display -p -t $(pid_of DASHBOARD) '#{E:pane-border-format}')" "bg=#3d3214" gold-box
 }
 test_menu_passes_client_as_separate_argument() {
   t_env; trap t_teardown EXIT

@@ -5,7 +5,7 @@ zmodload zsh/datetime
 PY() { /usr/bin/python3 -I "$@"; }
 W() { "$ROOT/ws.sh" "$@"; }
 strip() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
-bar() { "$ROOT/sidebar.sh" frame ${1:-22} ${2:-40} | strip; }
+bar() { "$ROOT/sidebar.sh" frame ${1:-22} ${2:-40} | strip | grep -vE '^ +(CPU|Load) '; }   # without the machine lines, which move
 widest() { local l m=0; while IFS= read -r l; do (( ${(m)#l} > m )) && m=${(m)#l}; done; print $m; }   # in screen columns
 last_put() {  # last_put <pane> <kind> <text> [probe] : what a hook writes; prints the id
   PY -c 'import sys; sys.path.insert(0, sys.argv[1]); import mt_last; print(mt_last.put(*sys.argv[2:]))' "$ROOT" "$@"
@@ -72,17 +72,6 @@ test_hooks_write_the_line() {
   print -r -- '{"hook_event_name":"Stop","last_assistant_message":"Done. Run `git push origin main` to publish."}' | TMUX_PANE=$q MT_LLM_RUN=L1 MT_AGENT=1 PY "$ROOT/codex-hook.py" >/dev/null
   assert_has "$(<$MT_STATE/${q#%}.last)" $'\tgit\tgit push origin main' 'codex git request'
 }
-test_bar_shows_the_most_urgent_line() {
-  bar_setup; trap t_teardown EXIT
-  local a=$(pid_of T1) b=$(pid_of T3) f
-  set_state $a review answer; last_put $a answer 'All 12 tests pass.' >/dev/null
-  f=$(bar); assert_has "$f" $'\n   All 12 tests pass. ' 'review line under the badges' || return 1
-  set_state $b input question; last_put $b question 'Which branch should I use for this?' >/dev/null
-  f=$(bar); assert_has "$f" $'\n   Which branch shoul…' 'input wins over review, cut to the width' && assert_not_has "$f" 'All 12' one-line || return 1
-  assert_eq "$(print -r -- "$f" | widest)" 22 'no row wider than the bar' || return 1
-  tmux set -p -t $b @state working; tmux set -p -t $a @ack 1
-  assert_not_has "$(bar)" 'All 12' 'a seen answer has no line'
-}
 test_dashboard_row_and_notification_carry_the_line() {
   bar_setup; trap t_teardown EXIT
   local p=$(pid_of T1) d=$(live DASHBOARD | cut -d' ' -f2)
@@ -91,8 +80,7 @@ test_dashboard_row_and_notification_carry_the_line() {
   local i; for i in {1..50}; do [[ -s $MT_NOTIFY_LOG ]] && break; sleep 0.1; done
   assert_has "$(<$MT_NOTIFY_LOG)" $'T1: needs your input (permission)\tsilent\t' 'body as before' || return 1
   assert_has "$(<$MT_NOTIFY_LOG)" $'\tpermission: git push origin main\tAllow once' 'line and button in the notification' || return 1
-  tmux send-keys -t $d r; sleep 1.2
-  assert_has "$(tmux capture-pane -p -t $d)" '      T1  ✓ allow  git push origin main' 'dashboard: its own row under the tab' || return 1
+  assert_has "$(dash '✓ allow')" '      T1  ✓ allow  git push origin main' 'dashboard: its own row under the tab' || return 1
   assert_eq "$(<$MT_STATE/dash.map)" "T1|$p|$(cut -f1 $MT_STATE/${p#%}.last)" 'dashboard map'
 }
 
@@ -257,27 +245,11 @@ test_auto_git_never_for_a_permission_or_copy_mode() {
   tmux send-keys -t $p -X cancel; set_state $p working ''
   out=$(PY "$ROOT/act.py" auto $p $id); assert_has "$out" 'no longer waiting' 'the tab works again'
 }
-test_bar_button_click_acts_only_as_drawn() {
-  bar_setup; trap t_teardown EXIT
-  local p=$(pid_of T1) id f
-  fake_tab $p "$CLAUDE_PROMPT"; set_state $p input permission; id=$(last_put $p permission 'git push origin main' 'git push origin main')
-  f=$(bar); assert_has "$f" $'\n  ✓  git push origin …' 'button and command at 22 columns' || return 1
-  assert_has "$(bar 32)" $'\n  ✓ allow  git push origin main ' 'the word at 30 columns and more' || return 1
-  bar >/dev/null; assert_has "$(<$MT_STATE/bar.map)" "3|act|$p|$id|4" map || return 1
-  W click 3 12 ""; sleep 0.2; assert_eq "$(typed $p | grep -c '^1')" 0 'a click on the text only shows the board' || return 1
-  id=$(last_put $p permission 'git push origin main' 'git push origin main')      # the prompt changed after the frame was drawn
-  W click 3 2 ""; sleep 0.2; assert_eq "$(typed $p | grep -c '^1')" 0 'the map is older than the line: nothing typed' || return 1
-  bar >/dev/null; W click 3 2 ""; sleep 0.3
-  assert_eq "$(typed $p | grep -c '^1')" 1 'one click on the button allows once' || return 1
-  "$ROOT/settings.sh" set actions.enabled false
-  id=$(last_put $p permission 'git push origin main' 'git push origin main')
-  f=$(bar); assert_has "$f" $'\n   permission: git pu…' 'actions off: the plain line, no button' && assert_not_has "$(<$MT_STATE/bar.map)" '|act|' 'no button in the map'
-}
 test_dashboard_button_click() {
   bar_setup; trap t_teardown EXIT
   local p=$(pid_of T1) d=$(live DASHBOARD | cut -d' ' -f2) id row col line
   fake_tab $p "$CLAUDE_PROMPT"; set_state $p input permission; id=$(last_put $p permission 'git push origin main' 'git push origin main')
-  tmux send-keys -t $d r; sleep 1.2
+  dash '✓ allow' >/dev/null
   line=$(tmux capture-pane -p -t $d | grep -n '✓ allow' | head -1); row=$(( ${line%%:*} - 1 ))
   [[ $row -ge 0 ]] || { print 'no button on the dashboard'; return 1; }
   col=$(PY -c 'import sys,unicodedata as u; s=sys.argv[1]; print(sum(2 if u.east_asian_width(c) in "WF" else 1 for c in s[:s.index("✓ allow")]))' "${line#*:}")
@@ -298,7 +270,7 @@ test_notify_falls_back_to_osascript_when_the_notifier_refuses() {
   ( unset MT_NOTIFY_LOG; MT_NOTIFIER=$TMUX_TMPDIR/tn MT_OSASCRIPT=$TMUX_TMPDIR/osa PY "$ROOT/notify.py" $p review answer )
   assert_has "$(<$TMUX_TMPDIR/tn.log)" '-message All 12 tests pass. -group' 'terminal-notifier tried first, the line as message' || return 1
   assert_has "$(<$TMUX_TMPDIR/tn.log)" '-subtitle T1: done' subtitle || return 1
-  assert_has "$(<$TMUX_TMPDIR/osa.log)" 'MultitaskTmux · board|All 12 tests pass.|T1: done|' 'osascript got title, line, subtitle' || return 1
+  assert_has "$(<$TMUX_TMPDIR/osa.log)" 'MultitaskTmux · board-1|All 12 tests pass.|T1: done|' 'osascript got title, line, subtitle' || return 1
   # a button: the notifier prints its title -> act.py runs with the id of the line; rc 6 (nobody answered) is not a failure
   rm -f $TMUX_TMPDIR/osa.log; export MT_NOTIFY_WINDOW=0
   fake_tab $p "$CLAUDE_PROMPT"; set_state $p input permission; last_put $p permission 'git push origin main' 'git push origin main' >/dev/null
@@ -389,22 +361,57 @@ test_bar_git_row_fits_22_columns() {
   print -r -- "$EPOCHSECONDS|feature/a-very-long-branch-name|12|3|4|2|#128✓|0"$'\n/tmp' > $MT_STATE/git.board
   f=$(bar); assert_has "$f" $'\n   featu… ●12 ↑3 ↓4 +2' 'the markers stay, the branch is cut, the pull request goes first' || return 1
   assert_eq "$(print -r -- "$f" | widest)" 22 'no row wider than the bar' || return 1
-  assert_has "$(bar 40)" $'\n   feature/a-very-lo… ●12 ↑3 ↓4 +2 #128✓' 'everything at 40 columns' || return 1
+  assert_has "$(bar 40)" $'\n   git: feature/a-ve… ●12 ↑3 ↓4 +2 #128✓' 'everything at 40 columns' || return 1
   print -r -- "$EPOCHSECONDS|main|0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
   assert_has "$(bar)" $'\n   main   ' 'clean: the branch alone' || return 1
   print -r -- "$EPOCHSECONDS||0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
-  assert_eq "$(bar | grep -c .)" 4 'no repository: no row (title, name, badges, new board)' || return 1
+  assert_eq "$(bar | grep -c .)" 6 'no repository: no row (name, three tabs, new board, time)' || return 1
   print -r -- "$(( EPOCHSECONDS - 700 ))|main|0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
-  assert_eq "$(bar | grep -c .)" 4 'a line nobody refreshed for 10 minutes is not shown'
+  assert_eq "$(bar | grep -c .)" 6 'a line nobody refreshed for 10 minutes is not shown'
 }
-test_bar_short_of_rows_drops_git_then_the_line() {
+test_bar_short_of_rows_folds_step_by_step() {
   t_setup; trap t_teardown EXIT
-  local p=$(pid_of T1)
   print -r -- "$EPOCHSECONDS|main|1|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
-  set_state $p input question; last_put $p question 'Which branch?' >/dev/null
-  assert_has "$(bar 22 7)" 'main ●1' 'room: all rows' && assert_has "$(bar 22 7)" 'Which branch?' || return 1
-  assert_not_has "$(bar 22 4)" 'main ●1' 'short: git goes first' && assert_has "$(bar 22 4)" 'Which branch?' 'the line stays' || return 1
-  assert_not_has "$(bar 22 3)" 'Which branch?' 'shorter: name and badges only' && assert_has "$(bar 22 3)" '✋1' badges
+  set_state $(pid_of T1) input question
+  till 4 '[[ -s $MT_STATE/usage.bar ]]'      # the time, a blank, two machine lines and the blank above them: the last to go before the tabs
+  assert_has "$(bar 22 12)" 'main ●1' 'room: all rows' && assert_has "$(bar 22 12)" '+ New board' || return 1
+  assert_not_has "$(bar 22 11)" 'main ●1' 'short: git goes first' && assert_has "$(bar 22 6)" 'T4 ' 'the tabs stay' || return 1
+  assert_not_has "$(bar 22 2)" 'T4 ' 'shortest: one row of counts' && assert_has "$(bar 22 2)" '○1' counts || return 1
+  tmux set -p -u -t $(pid_of T1) @state; rm -f $MT_STATE/git.board; t_board board-2 4
+  local f=$(bar 30 10)      # 2 names + 3 tabs + 1 row of counts, not 2 x 3 tabs
+  assert_eq "$(print -r -- "$f" | grep -c ' T[0-9] ')" 3 'only the tabs of the board on screen' && assert_has "$f" '○ 3 shells' 'the other one in one row' || return 1
+  assert_eq "$(bar 30 30 | grep -c ' T[0-9] ')" 6 'room: every tab of every board'
+}
+test_usage_lines_from_the_dashboard_to_the_bottom_of_the_bar() {
+  t_setup; trap t_teardown EXIT
+  print -r -- '{"rate_limits":{"five_hour":{"used_percentage":12.7,"resets_at":'$(( EPOCHSECONDS + 7200 ))'},"seven_day":{"used_percentage":48,"resets_at":'$(( EPOCHSECONDS + 90000 ))'}}}' > $MT_STATE/usage.json
+  local i; for i in {1..60}; do grep -q '^lim|Claude week|48|' $MT_STATE/usage.bar 2>/dev/null && break; sleep 0.1; done
+  assert_has "$(<$MT_STATE/usage.bar)" 'lim|Claude 5h|12|' five-hours && assert_has "$(<$MT_STATE/usage.bar)" 'lim|Claude week|48|' week && assert_has "$(<$MT_STATE/usage.bar)" 'kv|CPU|' machine || return 1
+  local now=$EPOCHSECONDS f; local -a L
+  tmux kill-pane -t $(live DASHBOARD | cut -d' ' -f2)      # so that nothing rewrites the file
+  print -r -- "lim|Claude 5h|30|$(( now + 4 * 3600 + 60 ))"$'\n'"lim|Claude week|95|$(( now + 86400 + 60 ))"$'\n''kv|CPU|12%|GPU|0%' > $MT_STATE/usage.bar
+  f=$("$ROOT/sidebar.sh" frame 30 20 | strip); L=("${(@f)f}")
+  assert_eq "${#L}" 20 'fills the bar' && assert_eq "${L[18]}" '  Claude 5h   ██░░░░  30% 4h  ' five-hours && assert_eq "${L[19]}" '  Claude week ██████  95% 1d  ' week &&
+  assert_has "${L[20]}" ' CPU  12%     GPU  0% ' machine || return 1
+  assert_not_has "$("$ROOT/sidebar.sh" frame 30 6 | strip)" 'Claude 5h' 'no room: the tabs win' || return 1
+  assert_eq "$("$ROOT/sidebar.sh" frame 22 20 | strip | widest)" 22 'fits a narrow bar'
+}
+test_tab_rows_name_status_and_click() {
+  t_setup; t_board board-2 4; trap t_teardown EXIT
+  local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T1 board-2) f
+  fake_tab $a x; fake_tab $b x
+  set_state $b input question; last_put $b question 'Do you want me to go on?' >/dev/null
+  f=$(bar 30); assert_has "$f" $'\n  '"$CM"$' T3 tmp  ○ input' 'its folder, no name yet; no hand here' && assert_not_has "$f" 'Do you' 'never what the tab asks: only tabs and their status' || return 1
+  set_state $a working ''; set_state $b review answer codex; tmux set -p -t $a @name 'Price check of all shops'
+  f=$(bar 30)
+  assert_has "$f" $'\n  '"$CM"$' T1 Price che…  ○ working\n' 'icon, label, the name you gave it, status' && assert_has "$f" '  >_  T3 tmp         ○ review ' 'the statuses stay in one column' || return 1
+  assert_has "$f" '  $   T4 tmp         ○ shell ' shell && assert_eq "$(print -r -- "$f" | widest)" 30 width && assert_has "$(bar 22)" $'  '"$CM"$' T1  ○ working   ' 'a narrow bar has no room for names' || return 1
+  W click $(rowof "tab|board|$b") 8 ""
+  assert_eq "$(tmux display -p -t $b '#{pane_active}')" 1 'a click selects the tab' && assert_eq "$(tmux show -p -v -t $b @ack)" 1 'its result counts as seen' &&
+  assert_has "$(bar 30)" '>_  T3 tmp         ○ ready ' 'seen: ready' || return 1
+  tmux select-pane -t $(pid_of T3 board-2)
+  W click $(rowof "tab|board-2|$c") 8 ""
+  assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'a tab of another board: that board is shown' && assert_eq "$(tmux display -p -t $c '#{pane_active}')" 1 'with the tab selected'
 }
 test_sidebar_never_runs_git_itself() {
   t_env; export MT_TICK_LOG=$TMUX_TMPDIR/tick.log; export MT_ACTIVE_WINDOW=0
@@ -415,8 +422,8 @@ test_sidebar_never_runs_git_itself() {
   local sb=$(live SIDEBAR | cut -d' ' -f2) i
   for i in {1..60}; do [[ -s $MT_STATE/git.board ]] && break; sleep 0.1; done
   assert_eq "$(head -1 $MT_STATE/git.board | cut -d'|' -f2)" main 'the background refresher filled the cache' || return 1
-  for i in {1..30}; do tmux capture-pane -p -t $sb | grep -q '   main' && break; sleep 0.1; done
-  assert_has "$(tmux capture-pane -p -t $sb)" '   main' 'the live bar shows the branch' || return 1
+  for i in {1..30}; do tmux capture-pane -p -t $sb | grep -q 'git: main' && break; sleep 0.1; done
+  assert_has "$(tmux capture-pane -p -t $sb)" 'git: main' 'the live bar shows the branch' || return 1
   local n=$(grep -c '^gitbar ' $MT_TICK_LOG)
   for i in {1..8}; do tmux send-keys -t $sb g; sleep 0.15; done      # eight more frames
   assert_eq "$(grep -c '^gitbar ' $MT_TICK_LOG)" $n 'eight frames, no new refresh inside 30 s' || return 1
@@ -443,9 +450,9 @@ test_move_reorders_everywhere_and_persists() {
   W move board-3 up; W move board-3 up; assert_eq "$(order)" 'board-3 board board-2 ' 'top stays top' || return 1
   W move board down; assert_eq "$(order)" 'board-3 board-2 board ' down || return 1
   assert_eq "$(tmux ls -F '#{session_name}' | grep -c '^board')" 3 'session names unchanged' && tmux has-session -t '=board-3' || return 1
-  local f=$(bar); assert_has "$f" '1 board-3' 'bar numbers follow' && assert_has "$f" ' 2 board-2' || return 1
+  local f=$(bar); assert_eq "$(grep -o 'board-[0-9]' <<< "$f" | tr '\n' ' ')" 'board-3 board-2 board-1 ' 'names stay with their board' || return 1
   W switch-n 1 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-3 'Ctrl-b 1 = first of the new order' || return 1
-  W click 3 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'row of the second board' || return 1
+  W click $(rowof 'name|board-2') 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'row of the second board' || return 1
   local nb=$(W new /tmp ""); assert_eq "$(order)" "board-3 board-2 board $nb " 'a new board goes last' || return 1
   W close board-2 "" >/dev/null; W close board-2 "" >/dev/null
   assert_eq "$(order)" "board-3 board $nb " 'closing keeps the order' || return 1
@@ -455,28 +462,53 @@ test_move_reorders_everywhere_and_persists() {
 test_bar_controls_rename_and_move() {
   t_setup; trap t_teardown EXIT
   W new /tmp "" >/dev/null; W switch board ""
-  local f=$(bar); assert_has "$f" ' ✎ ▲ ▼ ' 'controls on the board on screen' || return 1
-  assert_eq "$(print -r -- "$f" | grep -c '✎')" 1 'only there' || return 1
-  assert_has "$(<$MT_STATE/bar.map)" '2|ctl|board' map || return 1
-  W click 2 20 ""; assert_eq "$(W list | cut -d'|' -f2 | tr '\n' ' ')" 'board-2 board ' '▼ moves the board down' || return 1
-  bar >/dev/null; W click 4 18 ""; assert_eq "$(W list | cut -d'|' -f2 | tr '\n' ' ')" 'board board-2 ' '▲ moves it back up' || return 1
-  bar >/dev/null
-  local cmd=$(MT_DRYRUN=1 W click 2 16 "")
+  order() { W list | cut -d'|' -f2 | tr '\n' ' '; }
+  at() { W click $(rowof "name|board") $1 ""; bar 30 >/dev/null; }      # a click on the name row of `board`, then the bar as redrawn
+  local f=$(bar 30); assert_has "$f" $'⌵ board-1             ✎ ▲ ▼ ✕ ' 'controls on the name row' || return 1
+  assert_eq "$(print -r -- "$f" | grep -c '✎')" 1 'only on the board on screen' || return 1
+  assert_has "$(<$MT_STATE/bar.map)" '0|ctl|board|22|2' map || return 1
+  at 26; assert_eq "$(order)" 'board-2 board ' '▼ moves the board down' || return 1
+  at 24; assert_eq "$(order)" 'board board-2 ' '▲ moves it back up' || return 1
+  local cmd=$(MT_DRYRUN=1 W click 0 22 "")
   assert_has "$cmd" 'display-popup' '✎ opens the rename box' && assert_has "$cmd" 'BOARD=board ' 'for that board' && assert_has "$cmd" 'rename.py board' || return 1
   assert_has "$(MT_DRYRUN=1 W rename board-2 "")" 'BOARD=board-2 ' 'any board by command' || return 1
-  W click 2 5 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board 'the rest of the row still shows the board' || return 1
-  BOARD=board "$ROOT/name.sh" set board 'Sales outreach'; assert_has "$(bar)" '▶1 Sales outreach' 'the name set by the box shows in the bar' || return 1
-  W click 4 20 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'no controls on another board: the click shows it' || return 1
-  # three kinds of badges leave little room at 22 columns: the controls are packed, and still work
-  W switch board ""; local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T4)
-  set_state $a input permission; set_state $b review answer; set_state $c working ''
-  f=$(bar); assert_has "$f" ' ✎▲▼' 'packed controls' && assert_eq "$(print -r -- "$f" | widest)" 22 'still 22 columns' || return 1
-  W click 2 21 ""; assert_eq "$(W list | cut -d'|' -f2 | tr '\n' ' ')" 'board-2 board ' 'packed ▼' || return 1
-  bar >/dev/null; W click 4 20 ""; assert_eq "$(W list | cut -d'|' -f2 | tr '\n' ' ')" 'board board-2 ' 'packed ▲' || return 1
-  bar >/dev/null; assert_has "$(MT_DRYRUN=1 W click 2 19 "")" 'rename.py board' 'packed ✎' || return 1
-  assert_eq "$(bar 16 | widest)" 16 'at 16 columns the badges win, nothing overflows' || return 1
-  tmux set -p -u -t $a @state \; set -p -u -t $b @state \; set -p -u -t $c @state
+  at 5; assert_eq "$(live SIDEBAR | cut -d' ' -f1) $(order)" 'board board board-2 ' 'the rest of the row only shows the board' || return 1
+  BOARD=board "$ROOT/name.sh" set board 'Sales outreach'; assert_has "$(bar 30)" '⌵ Sales outreach' 'the name set by the box shows in the bar' || return 1
+  W click $(rowof 'name|board-2') 24 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'no controls on another board: the click shows it' || return 1
+  W switch board ""
+  assert_has "$(bar 16)" ' ✎▲▼ ✕' 'packed in a narrow bar' && assert_eq "$(bar 16 | widest)" 16 'nothing overflows' || return 1
   # a single board: rename only
-  W close board "" >/dev/null; W close board "" >/dev/null
-  f=$(bar); assert_has "$f" ' ✎ ' 'rename stays' && assert_not_has "$f" '▲' 'nothing to reorder'
+  W close board-2 "" >/dev/null; W close board-2 "" >/dev/null
+  f=$(bar 30); assert_has "$f" ' ✎ ' 'rename stays' && assert_not_has "$f" '▲' 'nothing to reorder' && assert_not_has "$f" '✕' 'nor to close'
+}
+# the time is a line of the bar, right above the usage; the status line of tmux is hidden (layout.status_bar), its MOVE / RESIZE sign is not
+test_time_in_the_bar_and_no_status_line() {
+  t_setup; trap t_teardown EXIT
+  local f w; setopt extendedglob
+  till 4 '[[ -s $MT_STATE/usage.bar ]]'
+  f=$(bar 30 24); w=$(print -r -- "$f" | grep . | tail -1)      # (the usage lines below it are taken out by bar)
+  [[ $w == ' '─##' '[0-2][0-9]:[0-5][0-9]' '*' '─## ]] || { print "    time line: [$w]"; return 1; }
+  assert_eq "${#w}" 29 'as wide as the bar, a column free on each side' && assert_eq "$(print -r -- "$f" | widest)" 30 width || return 1
+  [[ $(bar 16 24 | grep . | tail -1) == ' '─##' '[0-2][0-9]:[0-5][0-9]' '─## ]] || { print "    narrow: only the time"; return 1; }
+  assert_eq "$(tmux show -v -t board status)" on 'one row: the edge of the frames' && assert_has "$(tmux show -v -t board 'status-format[0]')" "MOVE" 'mode sign' || return 1
+  "$ROOT/settings.sh" set layout.status_bar true; BOARD=board "$ROOT/style.sh"
+  assert_eq "$(tmux show -v -t board status)" 2 'back with the setting' && assert_has "$(tmux show -v -t board status-right)" "Dictate" 'as it was'
+}
+# the icon under the mouse: found where tmux really draws it (seen through a second tmux that shows the board), and lit in the title
+test_hover_finds_the_icon_as_drawn() {
+  local H=${MT_HOVER_BIN:-$HOME/Library/Application Support/MultitaskTmux/hover}; [[ -x $H ]] || return 0
+  t_setup; local o=$TMUX_TMPDIR/outer; trap "tmux -S $o kill-server 2>/dev/null; t_teardown" EXIT
+  local a=$(pid_of T1) sb=$(pid_of SIDEBAR) row col k sym n line rows fmt
+  env -u TMUX tmux -S $o -f /dev/null new-session -d -x 202 -y 61 "TERM=xterm-256color tmux -S $TMUX attach -t board"; tmux -S $o set -g status off
+  tmux select-pane -t $a; till 5 '[[ "$(tmux -S $o capture-pane -p | head -1)" == *✎*✎* ]]' || { print "    the board does not show"; return 1; }
+  rows=("${(@f)$(tmux -S $o capture-pane -p)}"); line=$rows[1]; local x=$(tmux display -p -t $a '#{pane_left}') w=$(tmux display -p -t $a '#{pane_width}')
+  line=${${(mr:$(( x + w )):)line}}; rows=$line      # up to the right edge of T1
+  for sym n in ✎ 8 ⇱ 3; do
+    k=${line%$sym*}; col=${(m)#k}
+    assert_eq "$("$H" hit board $col 0)" "$a-$n" "$sym at column $col" && assert_eq "$("$H" hit board $(( col - 1 )) 0)" "$a-$n" "$sym: the blank before it too" || return 1
+  done
+  assert_eq "$("$H" hit board $(( x + 4 )) 0)$("$H" hit board $col 3)" "" 'nothing on the name or in the tab' || return 1
+  k=${line%Settings*}; assert_eq "$("$H" hit board ${(m)#k} 0)" "$sb-5" 'settings' || return 1
+  fmt=$(tmux show -v -t board pane-border-format); tmux set -g @hover "$a-8"
+  assert_has "$(tmux display -p -t $a "$fmt")" "#[fg=colour220]#[range=control|8]#[bg=colour240 bold] ✎ " lit && assert_not_has "$(tmux display -p -t $(pid_of T2) "$fmt")" "bg=colour240" 'only that one' && assert_has "$(tmux display -p -t $(pid_of T2) "$fmt")" "#[fg=colour220]#[range=control|8] ✎" 'coloured without the mouse too'
 }

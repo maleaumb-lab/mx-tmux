@@ -6,27 +6,15 @@ stub_crm() {  # fixed compact CRM output, no real CRM involved
 }
 banner_board() {  # banner_board <width> <terminals>
   t_env; stub_crm; S set layout.mode '"banner"'
-  BOARD=board BOARD_BG=1 BOARD_W=$1 BOARD_H=61 BOARD_DIR=/tmp "$ROOT/board.sh" ${2:-4} >/dev/null 2>&1; sleep 3.5
+  BOARD=board BOARD_BG=1 BOARD_W=$1 BOARD_H=61 BOARD_DIR=/tmp "$ROOT/board.sh" ${2:-4} >/dev/null 2>&1
 }
-cap() { tmux capture-pane -p -t $(pid_of DASHBOARD); }
-test_three_sections_present() {
-  banner_board 202 4; trap t_teardown EXIT
-  top=$(cap | head -3)
-  assert_has "$top" "Usage" usage && assert_has "$top" "CONTROL BOARD" board && assert_has "$top" "TODAY" crm
-}
-test_eight_terminals_fit() {
-  t_env; stub_crm; S set layout.mode '"banner"'; S set layout.banner_height 10
-  BOARD=board BOARD_BG=1 BOARD_W=202 BOARD_H=61 BOARD_DIR=/tmp "$ROOT/board.sh" 8 >/dev/null 2>&1; sleep 3.5; trap t_teardown EXIT
-  c=$(cap); local i; for i in {1..8}; do assert_has "$c" " T$i " "T$i visible" || return 1; done
-}
-test_narrow_window_crm_truncates_first() {
+test_banner_shows_the_panels_and_only_what_waits_for_a_click() {   # tabs, usage and machine are in the boards bar
   banner_board 150 4; trap t_teardown EXIT
-  c=$(cap)
-  assert_has "$c" "T4 ○ shell" board-line-intact &&
-  assert_not_has "$c" "force truncation in narrow windows" crm-cut || return 1
-  local l; while IFS= read -r l; do (( ${#l} <= 150 )) || { print "line too long: ${#l}"; return 1; }; done <<< "$c"
-}
-test_grid_mode_unchanged() {
-  t_setup; trap t_teardown EXIT; sleep 3
-  c=$(cap); assert_has "$c" "CONTROL BOARD" board && assert_not_has "$c" "TODAY" no-crm-in-grid
+  local l p=$(pid_of T1) c=$(dash TODAY)
+  assert_has "$c" "TODAY" panels && assert_not_has "$c" "Usage" no-usage && assert_not_has "$c" "CONTROL BOARD" no-tab-list && assert_not_has "$c" "T1" no-tabs && assert_not_has "$c" "│" 'one column' || return 1
+  while IFS= read -r l; do (( ${#l} <= 119 )) || { print "line too long: ${#l}"; return 1; }; done <<< "$c"
+  tmux respawn-pane -k -t $p 'sleep 600'; tmux set -p -t $p @llm claude \; set -p -t $p @state input
+  print -r -- "input|$(date +%s)|permission" > $MT_STATE/${p#%}; print -r -- $'i1\tpermission\tgit push origin main\tx' > $MT_STATE/${p#%}.last
+  c=$(dash '✓ allow')
+  assert_has "$c" "T1  ✓ allow  git push origin main" button && assert_has "$c" "│" 'the panels beside it' && assert_has "$c" "TODAY" panels
 }

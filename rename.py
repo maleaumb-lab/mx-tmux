@@ -19,6 +19,11 @@ def name_sh(*args, timeout=None):
     return subprocess.run([os.path.join(HERE, "name.sh"), *args], capture_output=True, text=True, timeout=timeout)
 
 
+def tab_label():      # which tab is being renamed: "T1"
+    r = subprocess.run(["tmux", "display", "-p", "-t", TARGET, "#{@label}"], capture_output=True, text=True)
+    return r.stdout.strip() or "Tab"
+
+
 def main(scr):
     curses.set_escdelay(25)
     curses.curs_set(1)
@@ -29,7 +34,7 @@ def main(scr):
     name = name_sh("get", TARGET).stdout.strip()
     can_suggest = name_sh("can-suggest", TARGET).returncode == 0
     msg = HELP if can_suggest else "Enter save · Esc cancel"
-    label = "Board name:" if TARGET == "board" else "Tab name:"
+    label = "Board name:" if TARGET == "board" else f"{tab_label()} name:"
     star_x = 0
 
     def draw():

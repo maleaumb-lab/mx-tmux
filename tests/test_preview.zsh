@@ -3,7 +3,7 @@ PV() { MT_PREVIEW_DIR=$PD BOARD_DIR=/tmp "$ROOT/preview.sh" "$@"; }
 pt() { command tmux -S $PD/tmux-$UID/default "$@"; }
 p_setup() { t_env; PD=$(mktemp -d /tmp/mt-preview.XXXXXX); }
 p_teardown() { [[ $PD == /tmp/mt-preview.* ]] && { PV stop >/dev/null 2>&1; rm -rf $PD; }; t_teardown; }
-test_preview_board_runs_apart_and_shows_every_kind_of_tab() {
+test_preview_board_from_start_to_stop() {
   p_setup; trap p_teardown EXIT
   assert_has "$(PV up)" "tmux -S $PD/tmux-$UID/default attach -t board" 'prints the attach command' || return 1
   tmux ls >/dev/null 2>&1 && { print "    the default server of this environment was started"; return 1; }
@@ -20,10 +20,7 @@ test_preview_board_runs_apart_and_shows_every_kind_of_tab() {
   assert_not_has "$(pt list-keys -T root MouseDown1Control5)" "open -a" 'the settings window (live settings) is not reachable' || return 1
   assert_has "$(pt capture-pane -p -t "$(pt list-panes -a -f '#{==:#{@label},T5}' -F '#{pane_id}')")" "Do you want to proceed?" 'mock screen drawn' || return 1
   [[ -z "$(ls -A $MT_STATE)" ]] || { print "    the preview wrote into the state folder of the environment it was started from"; return 1; }
-}
-test_preview_look_switch_alert_again_and_stop() {
-  p_setup; trap p_teardown EXIT
-  PV up >/dev/null
+  # look switch, alert again, stop
   local t1=$(pt list-panes -a -f '#{==:#{@label},T1}' -F '#{pane_id}') t5=$(pt list-panes -a -f '#{==:#{@label},T5}' -F '#{pane_id}')
   assert_eq "$(PV look subtle)" "Model look: subtle" subtle && assert_eq "$(pt show -pv -t $t1 window-style)" "" 'subtle: no tab colours' || return 1
   assert_eq "$(PV look cycle)" "Model look: off" off && assert_eq "$(PV look cycle)" "Model look: full" full &&

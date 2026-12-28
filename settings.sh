@@ -51,10 +51,11 @@ menu() {  # menu main|colours|colour <key>|alerts|layout [client]   (inside a fu
     layout) local m=$("$R/settings.sh" get layout.mode) h=$("$R/settings.sh" get layout.banner_height) items=() n
       items=("Grid (dashboard in the centre)$([[ $m == grid ]] && print ' ✓')" g "$(run layout grid)"
              "Banner (dashboard at the bottom)$([[ $m == banner ]] && print ' ✓')" b "$(run layout banner)" "")
-      local -A hk=(10 x 12 y 14 z)
-      for n in 10 12 14; do items+=("Banner height $n rows$([[ $h == $n ]] && print ' ✓')" ${hk[$n]} "$(run height $n)"); done
-      local sw=$("$R/settings.sh" get sidebar.width); local -A sk=(18 n 22 m 28 w); items+=("")
-      for n in 18 22 28; do items+=("Boards bar $n columns$([[ $sw == $n ]] && print ' ✓')" ${sk[$n]} "$(run sidebar $n)"); done
+      local -A hk=(0 h 4 v 10 x 12 y 14 z)
+      items+=("Dashboard hidden$([[ $h == 0 ]] && print ' ✓')" h "$(run height 0)")
+      for n in 4 10 12 14; do items+=("Banner height $n rows$([[ $h == $n ]] && print ' ✓')" ${hk[$n]} "$(run height $n)"); done
+      local sw=$("$R/settings.sh" get sidebar.width); local -A sk=(18 n 22 m 30 w); items+=("")
+      for n in 18 22 30; do items+=("Boards bar $n columns$([[ $sw == $n ]] && print ' ✓')" ${sk[$n]} "$(run sidebar $n)"); done
       show_menu "Layout" "$1" "${items[@]}" ;;
     alerts) local items=() st opt i=1 on
       [[ $("$R/settings.sh" get alerts.enabled) == true ]] && on="on ✓" || on="off"
@@ -62,6 +63,7 @@ menu() {  # menu main|colours|colour <key>|alerts|layout [client]   (inside a fu
              "Preset: Badge only" b "$(run preset badge)" "Preset: None" n "$(run preset none)" "")
       for st in input review; do
         for opt in badge fill outline blink; do
+          [[ $st == review && $opt == badge ]] && continue      # a review has no sign in the title bar
           [[ $("$R/settings.sh" get alerts.$st.$opt) == true ]] && on="✓" || on=" "
           items+=("${(C)st}: ${(C)opt} $on" $i "$(run toggle alerts.$st.$opt)"); ((i = i % 9 + 1))
         done
@@ -142,7 +144,7 @@ case $1 in
     esac
     "$0" apply ;;
   layout) [[ $2 == grid || $2 == banner ]] || exit 2; "$0" set layout.mode "\"$2\"" && "$R/layout.sh" to $2 ;;
-  height) [[ $2 == 10 || $2 == 12 || $2 == 14 ]] || exit 2; "$0" set layout.banner_height $2
+  height) [[ $2 == 0 || $2 == 4 || $2 == 10 || $2 == 12 || $2 == 14 ]] || exit 2; "$0" set layout.banner_height $2
           for s in ${(f)"$(tmux ls -F '#{session_name}' 2>/dev/null | grep '^board')"}; do "$R/layout.sh" resize $s; done ;;
   sidebar)    # sidebar <16..40> : width of the boards bar on the left, applied to every board
     [[ $2 == <16-40> ]] || exit 2; "$0" set sidebar.width $2

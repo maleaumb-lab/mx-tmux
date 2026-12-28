@@ -39,11 +39,12 @@
     "pr": true
   },
   "layout": {
+    "status_bar": false,
     "mode": "grid",
     "banner_height": 12
   },
   "sidebar": {
-    "width": 22
+    "width": 30
   },
   "llm": {
     "default": "shell"

@@ -40,6 +40,7 @@ stub_llms() {
   export MT_CODEX_BIN=$TMUX_TMPDIR/codex-stub MT_CLAUDE_BIN=$TMUX_TMPDIR/claude-stub
   cat > "$MT_CODEX_BIN" <<'STUB'
 #!/bin/zsh
+[[ $1 == --help ]] && { print -- --no-daemon; exit; }
 printf '%s\n' "$@" > "$MT_STATE/${TMUX_PANE#%}.argv"
 while read -r line; do [[ $line == quit ]] && break; done
 STUB

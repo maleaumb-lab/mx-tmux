@@ -14,9 +14,13 @@ sbar=$(print -r -- "$geo" | awk '$1=="SIDEBAR"{print $2}')   # boards bar: full-
 X0=0; [[ -n $sbar ]] && { IFS=, read -r l t w h <<< "$sbar"; X0=$(( l + w + 1 )); }
 win=$(tmux display -p -t $S '#{window_width}x#{window_height}')
 n=$(print -r -- "$geo" | grep -c .)
+STRIPS='#{P:#{?#{m:mt-strip*,#{pane_title}},1,}}'
 save() {
-  tmux set -t $S @lock_layout "$(tmux display -p -t $S '#{window_layout}')"
-  tmux set -t $S @lock_dash "$dash"; tmux set -t $S @lock_win "$win"; tmux set -t $S @lock_n "$n"; tmux set -t $S @lock_sb "$sbar"
+  [[ -z $(tmux display -p -t $S "$STRIPS") ]] || return 0      # a tab blinks (alerts.sh): its strips would be in the saved layout
+  # nothing new: nothing is written (tmux redraws the whole window for every option that is set)
+  [[ "$(tmux display -p -t $S '#{==:#{@lock_layout},#{window_layout}}|#{@lock_dash}|#{@lock_win}|#{@lock_n}|#{@lock_sb}')" == "1|$dash|$win|$n|$sbar" ]] && return 0
+  tmux set -t $S @lock_layout "$(tmux display -p -t $S '#{window_layout}')" \; set -t $S @lock_dash "$dash" \; \
+    set -t $S @lock_win "$win" \; set -t $S @lock_n "$n" \; set -t $S @lock_sb "$sbar"
 }
 case $1 in
   save) save ;;
@@ -24,7 +28,7 @@ case $1 in
     [[ "$(tmux show -v -t $S @lock_win 2>/dev/null)" != "$win" || "$(tmux show -v -t $S @lock_n 2>/dev/null)" != "$n" ]] && { save; exit; }
     IFS=, read -r l t w h <<< "$dash"; WW=${win%x*} WH=${win#*x}
     if [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]]; then (( l == X0 && l + w == WW && t + h == WH )); else (( l > X0 && l + w < WW )); fi   # grid: anywhere in the middle column (T4 closed = dashboard reaches the bottom)
-    placed=$(( ! $? ))
+    placed=$(( ! $? )); [[ -n $dash ]] || placed=1 w=99 h=99      # hidden dashboard: only the bar is guarded
     sbok=1; saved=$(tmux show -v -t $S @lock_sb 2>/dev/null) && { [[ $saved == "$sbar" ]] || sbok=0; }   # never saved with a bar yet: nothing to compare
     # the saved layout only helps if it is about the panes that are here now (same count is not enough:
     # after a swap or a migration it would put every pane in another pane's cell)
@@ -32,7 +36,8 @@ case $1 in
     if [[ $lay == *'"I":"%'* ]]; then
       for id in $(print -r -- "$geo" | awk '{print $NF}'); do [[ $lay == *"\"I\":\"$id\""* ]] || same=0; done
     fi
-    if [[ -n $dash ]] && (( same )) && (( ! placed || w < 20 || h < 3 || ! sbok )); then
+    if [[ -n $dash$sbar ]] && (( same )) && (( ! placed || w < 20 || h < 3 || ! sbok )); then
+      source "${0:A:h}/mt.zsh"; mt_strips_off
       act=$(tmux display -p -t $S '#{pane_id}')   # the saved layout names its own active pane: put focus back where you were
       tmux select-layout -t $S "$lay"
       tmux select-pane -t "$act" 2>/dev/null

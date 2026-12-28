@@ -75,6 +75,7 @@ final class Model: ObservableObject {
     @Published var colours: [String: String] = [:]
     @Published var shades: [String: String] = ["input": "colour52", "review": "colour17"]
     @Published var alerts: [String: Any] = [:]
+    @Published var notifications: [String: Any] = [:]
     @Published var layoutMode = "grid"
     @Published var bannerHeight = 12
     @Published var defaultLLM = "shell"
@@ -101,6 +102,7 @@ final class Model: ObservableObject {
         colours = (j["colours"] as? [String: String]) ?? [:]
         shades = (j["shades"] as? [String: String]) ?? shades
         alerts = (j["alerts"] as? [String: Any]) ?? [:]
+        notifications = (j["notifications"] as? [String: Any]) ?? [:]
         let lay = (j["layout"] as? [String: Any]) ?? [:]
         layoutMode = (lay["mode"] as? String) ?? "grid"
         bannerHeight = (lay["banner_height"] as? Int) ?? 12
@@ -114,6 +116,8 @@ final class Model: ObservableObject {
 
     func alert(_ state: String, _ opt: String) -> Bool { ((alerts[state] as? [String: Any])?[opt] as? Bool) ?? false }
     var alertsOn: Bool { (alerts["enabled"] as? Bool) ?? true }
+
+    func notify(_ key: String) -> Bool { (notifications[key] as? Bool) ?? false }
 
     private let queue = DispatchQueue(label: "multitasktmux.scripts")   // one write at a time, in click order
     private var pending = 0
@@ -321,6 +325,28 @@ struct AlertsView: View {
     }
 }
 
+struct NotificationsView: View {
+    @ObservedObject var m: Model
+    func item(_ title: String, _ key: String) -> some View {
+        Toggle(title, isOn: Binding(get: { m.notify(key) }, set: { _ in m.apply("settings.sh", ["toggle", "notifications.\(key)"], done: "Notifications updated") }))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            item("Mac notifications", "enabled")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Tell me when a tab").font(.caption).foregroundColor(.secondary)
+                item("needs my input", "input")
+                item("has something ready for review (a file, a plan)", "review")
+                item("is done (an answer)", "done")
+                Divider().frame(width: 320)
+                item("Play a sound", "sound")
+            }.padding(.leading, 20).disabled(!m.notify("enabled"))
+            Text("Off: nothing pops up on the Mac. The board itself still shows what every tab is doing.")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+}
+
 struct MiniLayout: View {
     var banner: Bool
     var selected: Bool
@@ -422,7 +448,7 @@ struct ContentView: View {
     @State private var state = "input"
     @State private var acknowledged = false
     @State private var confirmReset = false
-    let sections = [("Colours", "paintpalette"), ("Alerts", "bell.badge"), ("Layout", "rectangle.split.3x3"), ("Sessions", "terminal"), ("App icon", "app.badge")]
+    let sections = [("Colours", "paintpalette"), ("Alerts", "exclamationmark.bubble"), ("Notifications", "bell.badge"), ("Layout", "rectangle.split.3x3"), ("Sessions", "terminal"), ("App icon", "app.badge")]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -461,6 +487,7 @@ extension ContentView {
         Group {
             switch section {
             case "Alerts": AlertsView(m: m, acknowledged: $acknowledged)
+            case "Notifications": NotificationsView(m: m)
             case "Layout": LayoutView(m: m)
             case "Sessions": SessionsView(m: m)
             case "App icon": IconsView(m: m)
@@ -501,7 +528,7 @@ enum CLI {
         case "--selftest":
             if a.count > 3, a[2] == "palette" { print(Palette.hex(a[3])); exit(0) }
             let m = Model(); m.load()
-            print("ok colours=\(m.colours.count) icons=\(m.icons.count) layout=\(m.layoutMode) llm=\(m.defaultLLM)")
+            print("ok colours=\(m.colours.count) icons=\(m.icons.count) notifications=\(m.notifications.count) layout=\(m.layoutMode) llm=\(m.defaultLLM)")
             exit(m.colours.count >= 7 && !m.icons.isEmpty ? 0 : 1)
         case "--snapshot":   // --snapshot <Section> <out.png>
             guard a.count > 3 else { exit(2) }

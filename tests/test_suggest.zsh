@@ -42,7 +42,7 @@ test_suggest_board_combines_tabs() {
 test_box_star_applies_suggestion() {
   t_setup; trap t_teardown EXIT; fake_claude "Lead Cleanup"
   p=$(pid_of T1); fake_transcript $p "clean leads"
-  b=$(tmux new-window -d -t board -P -F '#{pane_id}' "BOARD=board MT_STATE=$MT_STATE MT_CLAUDE_CMD=$MT_CLAUDE_CMD ESCDELAY=25 /usr/bin/python3 '$ROOT/rename.py' $p; sleep 1"); sleep 0.8
-  tmux send-keys -t $b Tab; sleep 1.2
+  b=$(tmux new-window -d -t board -P -F '#{pane_id}' "BOARD=board MT_STATE=$MT_STATE MT_CLAUDE_CMD=$MT_CLAUDE_CMD ESCDELAY=25 /usr/bin/python3 '$ROOT/rename.py' $p; sleep 1"); till 5 '[[ $(tmux capture-pane -p -t $b) == *✳* ]]'
+  tmux send-keys -t $b Tab; till 5 '[[ -n $(tmux show -p -v -t $p @name) ]]'
   assert_eq "$(tmux show -p -v -t $p @name)" "Lead Cleanup" applied-at-once
 }

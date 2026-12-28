@@ -1,6 +1,6 @@
-"""Lay three dashboard sections side by side: usage | control board | CRM.
-stdin: the three sections separated by \x1e. argv: total width, max rows.
-Widths 30% / 35% / rest; the control board is never cut, the CRM side is cut first, then usage."""
+"""Lay the banner dashboard out: what waits for a click (buttons, notes, helpers) | the panels box.
+stdin: the two sections separated by \x1e. argv: total width, max rows. Nothing waits: the panels get the whole width.
+The left side takes the width it needs (at least 35%) and is never cut before the panels."""
 import re, sys, unicodedata
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 def cw(ch):
@@ -20,18 +20,15 @@ def fit(s, w):
         out.append(c); used += cw(c); i += 1
     return "".join(out) + "\x1b[0m" + " " * (w - used)
 W, H = int(sys.argv[1]), int(sys.argv[2])
-parts = (sys.stdin.read().split("\x1e") + ["", "", ""])[:3]
-usage, board, crm = [p.strip("\n").split("\n") for p in parts]
+parts = (sys.stdin.read().split("\x1e") + [""])[:2]
+board, crm = [p.strip("\n").split("\n") for p in parts]
 sep = " \x1b[38;5;240m│\x1b[0m "
-w2 = max(int(W * 0.35), max((vis(l) for l in board), default=0))
-w1 = int(W * 0.30)
-w3 = W - w1 - w2 - 6
-if w3 < 12:
-    w1 = max(16, W - w2 - 6 - 12); w3 = W - w1 - w2 - 6
-w3 = max(w3, 0)
-rows = max(len(usage), len(board), len(crm))
 out = []
-for r in range(min(rows, H)):
-    get = lambda col: col[r] if r < len(col) else ""
-    out.append(fit(get(usage), w1) + sep + fit(get(board), w2) + sep + fit(get(crm), w3) + "\x1b[K")
+if not any(vis(l) for l in board):
+    out = [fit(l, W) + "\x1b[K" for l in crm[:H]]
+else:
+    w1 = min(max(int(W * 0.35), max(vis(l) for l in board)), max(W - 15, 0)); w2 = max(W - w1 - 3, 0)
+    for r in range(min(max(len(board), len(crm)), H)):
+        get = lambda col: col[r] if r < len(col) else ""
+        out.append(fit(get(board), w1) + sep + fit(get(crm), w2) + "\x1b[K")
 sys.stdout.write("\n".join(out))   # no trailing newline: a full pane must not scroll

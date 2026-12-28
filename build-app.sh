@@ -5,6 +5,7 @@ R=${0:A:h}; APP="${MT_APP:-$HOME/Applications/MultitaskTmux.app}"; T=$(mktemp -d
 osacompile -o "$APP" "$R/app/MultitaskTmux.applescript"
 MT_APP="$APP" MT_NO_DOCK=1 "$R/icon.sh" "$("$R/settings.sh" get app.icon)"   # draws + installs the chosen icon
 [[ -n $MT_NO_LINKS ]] && { echo "built $APP"; exit 0; }   # tests: app bundle only
+"$R/app/hover/build.sh" || echo "no hover colour on the title-bar icons (needs the Command Line Tools)"
 "$R/app/settings/build.sh" || echo "settings window not built (needs the Command Line Tools: xcode-select --install)"
 # symlinks used by the hooks and commands
 [[ -L "$HOME/.config/tmux-board" ]] || ln -s "$R" "$HOME/.config/tmux-board"

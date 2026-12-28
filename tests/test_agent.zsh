@@ -62,8 +62,9 @@ test_bg_answer_is_typed_into_the_asking_tab_when_idle() {
   out=$(TMUX_PANE=$pane agent run claude --bg --dir /tmp --name sub "do the thing") || return 1
   assert_has "$out" "started in the background" 'returns at once' || return 1
   for i in {1..40}; do [[ $(agent list) == *done* ]] && break; sleep 0.1; done
-  sleep 2.5
-  assert_not_has "$(<$got)" "ANSWER-42" 'waits while the tab works' || return 1
+  sleep 2.2; assert_not_has "$(<$got)" "ANSWER-42" 'waits while the tab works' || return 1
+  tmux set -p -t "$pane" @state input; print "input|0|permission" > $MT_STATE/${pane#%}
+  sleep 2.2; assert_not_has "$(<$got)" "ANSWER-42" 'permission prompt left alone' || return 1
   tmux set -p -t "$pane" @state review; print "review|0|answer" > $MT_STATE/${pane#%}
   for i in {1..60}; do [[ $(<$got) == *"end of helper answer"* ]] && break; sleep 0.1; done
   assert_has "$(<$got)" "ANSWER-42 from claude" 'answer typed in' || return 1
@@ -71,16 +72,6 @@ test_bg_answer_is_typed_into_the_asking_tab_when_idle() {
   assert_eq "$(tmux show -pv -t "$pane" @state)" review 'helper never changed the tab state'
 }
 
-test_bg_never_types_into_a_permission_prompt_or_a_shell() {
-  t_setup; trap t_teardown EXIT; stub_agents
-  local pane=$(pid_of T1) got=$TMUX_TMPDIR/typed i
-  tmux respawn-pane -kt "$pane" "cat > $got"
-  tmux set -p -t "$pane" @state input; print "input|0|permission" > $MT_STATE/${pane#%}
-  TMUX_PANE=$pane agent run claude --bg --dir /tmp "x" >/dev/null || return 1
-  for i in {1..40}; do [[ $(agent list) == *done* ]] && break; sleep 0.1; done
-  sleep 2.5
-  assert_not_has "$(<$got)" "ANSWER-42" 'permission prompt left alone'
-}
 
 test_dashboard_shows_running_helpers() {
   t_env; trap t_teardown EXIT; stub_agents

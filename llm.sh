@@ -69,7 +69,8 @@ run_llm() {
     if [[ $llm == codex ]]; then
       local event handler
       handler=$(printf '%s' "/usr/bin/python3 -I ${(q)D}/codex-hook.py" | jq -Rs .) || return
-      args+=(--no-daemon)
+      # Older CLIs (e.g. Homebrew's) reject --no-daemon; pass it only when supported.
+      [[ $("$bin" --help </dev/null 2>/dev/null) == *--no-daemon* ]] && args+=(--no-daemon)
       for event in SessionStart UserPromptSubmit PreToolUse PostToolUse PermissionRequest Stop Interrupt SessionEnd; do
         args+=(-c "hooks.$event=[{hooks=[{type=\"command\",command=$handler,timeout=3}]}]")
       done

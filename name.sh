@@ -20,7 +20,8 @@ case $1 in
       if [[ -n $n ]]; then tmux set -t $S @task_name "$n"; else tmux set -u -t $S @task_name; fi
     else
       if [[ -n $n ]]; then tmux set -p -t $what @name "$n"; else tmux set -p -u -t $what @name; fi
-    fi ;;
+    fi
+    rc=$?; ( "$R/ws.sh" wake </dev/null >/dev/null 2>&1 & ); exit $rc ;;      # the boards bar shows it at once
   can-suggest)
     can_suggest "$what" ;;
   suggest)

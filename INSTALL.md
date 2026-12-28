@@ -7,6 +7,8 @@ macOS only. Needs: tmux 3.8+ (floating panes), Python 3 (`/usr/bin/python3`), `j
 brew install tmux jq
 git clone https://github.com/maleaumb-lab/mx-tmux ~/Developer/MultitaskTmux
 cd ~/Developer/MultitaskTmux && ./build-app.sh
+cp app/font/MultitaskTmuxMark.ttf ~/Library/Fonts/     # Claude's mascot in the tab titles (without it: ✻)
+cp app/font/MultitaskTmuxFaces.ttf ~/Library/Fonts/    # its other faces: it walks, looks around, winks and sometimes whistles while Claude works (without it: it keeps still)
 ```
 `build-app.sh` builds `~/Applications/MultitaskTmux.app` (Desktop alias and Dock icon), links `~/.config/tmux-board` to the clone, and puts `board` and `crmdash` in `/opt/homebrew/bin`. Safe to run again. The scripts expect that `~/.config/tmux-board` link, so do not skip this step or move the clone afterwards.
 
@@ -52,6 +54,6 @@ Colours, alerts, layout, default tab type (Claude / Codex / shell): click **⚙ 
 ## 5. Check it works
 ```sh
 cd ~/Developer/MultitaskTmux && tests/run.sh test_panels     # panels, 8 tests, no board needed
-tests/run.sh                                                  # everything, uses its own isolated tmux server (about 10 min)
+tests/run.sh                                                  # everything, uses its own isolated tmux server (2 to 3 min)
 ```
 Run only one test suite at a time. The tests never touch a running board.
