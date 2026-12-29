@@ -34,35 +34,43 @@ The app installs under the name **MultitaskTmux**.
 
 ## Boards bar (left)
 ```
- BOARDS
-▶1 Sales outreach  ✕     the board on screen: highlight colour, bold, ▶
-   ✋1 ✔2 ●1   ✎ ▲ ▼     needs input · ready for review (not seen yet) · working; ✎ rename, ▲ ▼ move (board on screen only)
-  ✓  git push origin …   what its most urgent waiting tab wants; ✓ = allow that permission once, ▶ = run that git command
-   main ●3 ↑2 ↓1 +1      git: branch, changed files, ahead / behind, other repositories, pull request
- 2 CRM dev         ✕
-   ●2
- 3 Prospect list   ✕
-   idle 2d 3h             every tab idle for more than 24 h (the most recent one decides; whole hours)
- 4 board-5         ✕
-   ○ 3 shells             nothing to show: "○ n shells" or "○ ready"
+⌵ Sales outreach      ✎ ▲ ▼ ✕   the board on screen: in colour, bold; ⌵ folds a board to its name, > opens it (board-1, board-2 ... without a name); ✎ rename, ▲ ▼ move, ✕ close
+  ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, >_ ChatGPT, $ shell; label; its name (✎), else its folder; status
+  >_  T3        ○ input
+  $   T4        ○ shell
+
+  ── minimized ─────────────
+  ▟█▙ Import    ○ review   ↗     click ↗: back on the board, as the last tab
+   git: main ●3 ↑2 ↓1 +1         branch, changed files, ahead / behind, other repositories, pull request
+
+ CRM dev                     ✕
+  ▟█▙ T1        ○ review
 
  + New board
+
+ ──── 17:12 Mon 28 Dec ────
+ usage limits, CPU, GPU, battery (always at the bottom)
 ```
+- **⚙ Settings** is in the title of the bar.
+- **No status line** under the tabs: the time is in the bar. `settings.sh set layout.status_bar true` + `settings.sh apply` brings it back (key hints, 🎙 Dictate, board name, time). MOVE / RESIZE still shows in the thin row below the tabs.
+- **Dashboard hidden**: `settings.sh height 0` (or `Ctrl-b G` > Layout). In the banner layout the tabs then use the whole height; the dashboard goes on in a background window (usage, labels, alerts) and draws nothing. `settings.sh height 4` (or 10 / 12 / 14) brings it back. Not in the bar: your panels (`Ctrl-b C` shows them), helper rows, and the show / hide button of a hand-over note.
+- **Status of a tab**: `○ working` · `○ input` (needs you) · `○ review` (finished, not seen yet) · `○ ready` · `○ shell` · `○ idle 2d` (nothing for more than 24 h). Minimized tabs are in their own section below. **Click a tab's row** to go to that tab.
+- **Too many rows for the window**: rows fold in steps: blank lines, git lines, the tabs of the other boards (a line of counts instead), usage, and last the tabs of the board on screen.
 - Every board is a tmux session (`board`, `board-2`, …). **Click a board** (or `Ctrl-b 1..9`) to show it; `Ctrl-b s` and `Ctrl-b (` `)` work too. **+ New board** creates the next one in the background and shows it. **✕** closes a board: two clicks (red `✕ Close?` for 3 s), a question first if something still runs in one of its tabs; the last board has no ✕.
-- **Order and name**: on the board on screen, **▲ ▼** move it one place up or down and **✎** opens the rename box for its name (packed as `✎▲▼` when three kinds of badges leave little room; hidden below that, then use the commands). The order is kept in tmux (`@order` on each board), drives the numbers, `Ctrl-b 1..9` and `ws.sh list`; a new board goes last; session names (`board`, `board-2`…) never change. `ws.sh move <board> up|down`, `ws.sh rename <board>` do the same from a terminal.
+- **Order and name**: on the board on screen, **▲ ▼** move it one place up or down and **✎** opens the rename box for its name (packed as `✎▲▼` in a bar below 20 columns). The order is kept in tmux (`@order` on each board), drives the numbers, `Ctrl-b 1..9` and `ws.sh list`; a new board goes last; session names (`board`, `board-2`…) never change. `ws.sh move <board> up|down`, `ws.sh rename <board>` do the same from a terminal.
 - **Git line**: for the repository of the board's most recently used tab: branch (`@abc1234` when detached), `●n` changed files (`●?` when the repository is too slow to count), `↑n ↓n` against the upstream from local refs (never a fetch), `+n` other repositories among its tabs, `#12✓` / `#12✗` / `#12●` the open pull request and its checks (only with `gh` installed and logged in, on a GitHub remote). No repository: no line. Git never runs in the bar itself: `gitbar.py` refreshes `state/git.<board>` in the background, at most every 30 s per repository (2 min for a slow one, 5 min for the pull request), right after a switch, every call with a timeout.
-- **What a waiting tab wants**: while a tab needs input or is ready for review, the board shows one line for its most urgent tab (input before review): the command of a permission request, the last sentence of a question, the last meaningful line of an answer. The dashboard shows each tab's own line under its row, and the Mac notification carries it.
-- **Answer from the bar** (see "Actions" below): **✓** approves a permission prompt once, **▶** types the one git command an answer asked for. Click the green button itself; the rest of the row shows the board.
+- **What a waiting tab wants** is not in the bar: read it in the tab (click its row), in the Mac notification (with its Allow once / Run button), or on the dashboard when it is shown.
+- **Title bar of a tab**: its label (T1, T2 ...) and the name you gave it, folder, and ✋ after its face when it needs input. A tab that needs you blinks for 10 s, then stays blue (review) until you click into it, or red (input) until you answer; in the tab you are in, red is the title row only. A click on ✋ clears a question that needs no answer. Every other status is only in the bar.
 - **One dashboard, one CRM box, one bar** per tmux server, whatever the number of boards: on every switch the three live panes move into the slots of the board you look at (`swap-pane`, nothing restarts). The other boards keep a placeholder in each slot that costs nothing and says where the live pane is. With two Terminal windows on two boards, the live panes follow the most recent switch; click the bar of the other window to bring them there.
-- Alerts: with **fill** on, the board's two rows get the same tint as its tabs; with **blink** on, the badge blinks on the same beat. Input wins over review.
-- The bar keeps its width (22 columns; `Ctrl-b G` > Layout > Boards bar, or `settings.sh sidebar <16..40>`) when the window changes, in grid and in banner. It never closes, never moves, and is no drag target; the mouse wheel does nothing over it or over a placeholder (no copy-mode). When the window is resized the three grid columns share the change in their proportions.
+- Alerts: with **fill** on, the board's two rows get the same tint as its tabs; **blink** is only for the frame of the tab, the bar keeps still. Input wins over review.
+- The bar keeps its width (30 columns; `Ctrl-b G` > Layout > Boards bar, or `settings.sh sidebar <16..40>`) when the window changes, in grid and in banner. It never closes, never moves, and is no drag target; the mouse wheel does nothing over it or over a placeholder (no copy-mode). When the window is resized the three grid columns share the change in their proportions.
 - **Panels box** (was the CRM box; see "Panels" below): lives in the top-centre cell (T2) of the board on screen in grid. Banner boards have no CRM cell (their dashboard already shows the compact CRM); the live box then waits in a hidden session (`mt-park`) and comes back with the grid. Press `q` in the box (or close its tab) and it is a normal tab from then on, on every board; it is not started again by itself.
 - **Idle time**: a tab in review, ready, or a plain shell that has not moved for more than 24 h shows `idle 1d 3h` on the dashboard instead of `✔ seen 27h` / `○ ready` / `○ shell`.
 - `ws.sh switch <board> | new [dir] | close <board> | list | adopt` from a terminal. `ws.sh adopt` (run by `board` too) converts boards created before the bar existed: it adds the column, keeps one dashboard and one CRM box, replaces the others by placeholders. No terminal is closed or restarted; running it twice changes nothing. Only a CRM box that `board` started is taken over: a tab where you typed `crmdash -w` yourself stays a normal tab. A zoomed tab is unzoomed.
 - `Ctrl-b C` (Shift-C): panels box pop-up. `crmdash` / `crmdash -w` outside tmux.
-- **Title bar icons** (click): `+` add a terminal on that side, in the cell next to the centre row (max 8; from the middle column it goes to the side with fewer) · `◉` pop-out (or `Ctrl-b v`): the real session floats over the board at ~92% size so Claude redraws wide tables and diagrams; a placeholder holds its cell; click `◉` again to put it back · `⇱` own board: the tab becomes T1 of a new board (`board-2`, `board-3`…), which shows in the boards bar and comes on screen (no second Terminal window; `MT_OPEN_WINDOW=1` keeps the old way) · `✕` close (asks first if something runs; the middle column and single side columns cannot close). tmux has no hover: `◉` turns blue and `✕` red on the focused pane.
-- Floating panes (`Ctrl-b *`, tmux 3.8) are ignored by the grid; their title bar shows `◉` and `✕` (no `+`, no `⇱`).
-- **Tab buttons** (title bar, in this order): `◉` pop-out · `⌃⌄` move up/down · `▷` start · `✎` rename · `+` new tab · `⇱` open as a new board · `✕` close. **⇱ and ✕ need two clicks**: the first shows a red "⇱ New board?" / "✕ Close?" label for 3 s, a second click confirms (closing can't be undone). The dashboard shows a legend of the buttons (tmux can't show hover tooltips).
+- **Title bar icons** (click): `+` add a terminal on that side, in the cell next to the centre row (max 8; from the middle column it goes to the side with fewer) · `−` minimize: the tab leaves the grid (same rule as `✕`: the minimum grid stays) and keeps running in the hidden session `mt-min`; the boards bar lists it in a section **minimized** under its board, by name (its folder without one), with its face and status; a click on its `↗` (only there) puts it back as the **last** tab and shows that board; a notification of a minimized tab restores it too; closing a board closes its minimized tabs · `⇱` pop-out (or `Ctrl-b v`): the real session floats over the board at ~92% size so Claude redraws wide tables and diagrams; a placeholder holds its cell; click `⇱` again to put it back · `✕` close (asks first if something runs; the middle column and single side columns cannot close). Moving a tab to its own new board has no button any more: `tabs.sh detach <pane>`. **Moving a tab**: drag its title onto another tab, or `Ctrl-b m` and the arrows. **Hover**: every icon has its colour; the one under the mouse gets a lighter box. tmux cannot see the mouse move, a small helper does (`app/hover/build.sh`; it reads only the position of the pointer, needs no permission, and ends with the boards bar); without it there is no hover.
+- Floating panes (`Ctrl-b *`, tmux 3.8) are ignored by the grid; their title bar shows `⇱` and `✕` (no `+`, no `−`).
+- **Tab buttons** (title bar, in this order): `▷` start · `✎` rename · `+` new tab · `−` minimize · `⇱` pop-out · `✕` close. **✕ needs two clicks**: the first shows a red "✕ Close?" label for 3 s, a second click confirms (closing can't be undone). The dashboard shows a legend of the buttons (tmux can't show hover tooltips).
 - **✎ Rename**: a small box opens; type a name and Enter (Esc cancels). **✳** in the box (click or Tab) asks Claude Haiku for a 2-4 word name from that tab's Claude conversation and applies it (one small Haiku call per click; nothing runs on its own). The dashboard's `✎ Rename` names the whole board (shown in the header, status bar and Terminal window title).
 - **Drag and drop**: grab a tab by its title row (title and the line next to it), release on another tab: they swap. The dashboard never moves. Drags on other borders still resize.
 - **Right-click a name** to rename it: a tab's title bar, a board in the boards bar, or the board's name in the dashboard's title bar and at the right end of the status bar. It opens the same box as ✎. Right-click inside a tab still opens its hand-over note.
@@ -89,16 +97,16 @@ The centre-top box (and the banner's third column) shows up to **3 panels**. Eac
 - Claude is not involved: only the commands you wrote run.
 
 ## Settings (⚙ in the dashboard's title bar)
-Click **⚙ Settings** (or `Ctrl-b S`) to open the **MultitaskTmux Settings** window: sidebar Colours · Alerts · Layout · Sessions · App icon, with a live mock tab that previews every choice (hover a swatch to preview, click to apply; alerts animate; icons show the real images). The old text menu is on `Ctrl-b G`. The window is a thin SwiftUI front-end (`app/settings/`, built by `app/settings/build.sh` with the Command Line Tools) that only calls the scripts; every choice applies at once to every board and is saved in `~/.config/multitasktmux/settings.json` (outside the repo, so `git pull` never resets it; defaults in `defaults.json`).
+Click **⚙ Settings** (or `Ctrl-b S`) to open the **MultitaskTmux Settings** window: sidebar Colours · Alerts · Notifications · Layout · Sessions · App icon, with a live mock tab that previews every choice (hover a swatch to preview, click to apply; alerts animate; icons show the real images). The old text menu is on `Ctrl-b G`. The window is a thin SwiftUI front-end (`app/settings/`, built by `app/settings/build.sh` with the Command Line Tools) that only calls the scripts; every choice applies at once to every board and is saved in `~/.config/multitasktmux/settings.json` (outside the repo, so `git pull` never resets it; defaults in `defaults.json`).
 - **Colours**: highlight, focused/other title text, input / review / working badges. 12 swatches or **Custom…** (`colourN`, `#rrggbb` or a colour name).
 - **Action alerts**: on/off; presets All / Badge only (default) / None; per state (input, review): badge, fill (tinted background), outline, blink. Clicking into a tab acknowledges it: fill/outline/blink stop; a review's badge also disappears ("✔ seen" on the dashboard) until Claude produces something new; an input keeps its badge until answered.
-- **Layout**: Grid (dashboard in the centre, 4-8 terminals) or Banner (up to 3 terminal columns, stackable, dashboard full width at the bottom: usage | control board | compact CRM). Banner height 10 / 12 / 14 rows. Switching never kills or restarts a terminal.
+- **Layout**: Grid (dashboard in the centre, 4-8 terminals) or Banner (up to 3 terminal columns, stackable, dashboard full width at the bottom: what waits for a click | your panels; tabs and usage are in the boards bar). Banner height 0 (hidden) / 4 (slim: one line, for when you have no panels) / 10 / 12 / 14 rows; `settings.sh height <n>`. Switching never kills or restarts a terminal.
 - **Sessions** lets you choose Claude Code, Codex, or Shell as the default for new terminal tabs.
 - **App icon**: Current or options 1-10 (default 10), installed on the app, Dock and Desktop alias.
 - **Reset to defaults**.
 
 ## Actions: allow a permission, run the git command that is left
-- **✓ allow** (bar, dashboard row, button of the notification): approves the permission prompt a tab waits on, **once**. It types `1` in Claude Code ("1. Yes") or `y` in Codex ("Yes, proceed"); never an "always allow" choice. One click, but only while the tab is verifiably still on that prompt: same line id as drawn, `@state` = input with note permission, not in copy mode, the prompt on screen with the cursor on its first option and showing the same command. Otherwise nothing is typed and the status line says why. Plan approvals, questions and MCP dialogs have no button.
+- **✓ allow** (dashboard row, button of the notification): approves the permission prompt a tab waits on, **once**. It types `1` in Claude Code ("1. Yes") or `y` in Codex ("Yes, proceed"); never an "always allow" choice. One click, but only while the tab is verifiably still on that prompt: same line id as drawn, `@state` = input with note permission, not in copy mode, the prompt on screen with the cursor on its first option and showing the same command. Otherwise nothing is typed and the status line says why. Plan approvals, questions and MCP dialogs have no button.
 - **▶ run**: when a finished answer asks for nothing but **one git command** (typically "run `git push`" / `! git push`), the line shows that command and one click types `! <command>` + Enter into that tab (`!<command>` in Codex). With **`actions.auto_git` on (default)** it is typed by itself, once per answer, and a notification says `ran: git push origin main`; the same command is never typed by itself twice in a tab within 10 minutes (it stays one click away). Permission prompts are never approved by themselves.
 - **What counts**: a single command starting with `git `, taken verbatim from a code span, a code block or a `! git ...` line of the final message; no other git command in the message, no question, no further step. Allowed: `push`, `pull`, `fetch`, `commit -m`, `add`, `merge --ff-only`, `tag`, `stash` (push / pop / apply), `checkout` / `switch` of a branch, each with a short list of harmless options. Never: `--force`, `-f`, `--force-with-lease`, `reset`, `clean`, `branch -D`, `rebase`, `--amend`, `--no-verify`, a URL or path instead of a remote name, `git -c` / `-C`, shell syntax (`;` `&&` `|` backticks `$(` redirections), more than one line. When in doubt: the plain line, nothing to apply.
 - The text comes from a model, so it is treated as untrusted: checked when the answer arrives **and again right before typing** (plus: the tab's folder is a repository, the remote / branch named exists, the input line is empty), sent with `tmux send-keys -l` (literal), never through a shell.
@@ -113,7 +121,7 @@ When a tab's state **changes** to *needs input* or *review*, `mt_state.put()` st
 - **For another program** (a script of yours): `notify.py send --app crm|board --title T --message M [--subtitle S] [--icon PNG] [--group G] [--open URL] [--sound]` sends a banner the same way (`--app crm`, the default, = the CRM notifier; `--icon` is the picture for the terminal-notifier fallback); a click opens the URL.
 - Delivery: `terminal-notifier` if installed (clicking it switches to that board, selects the pane and activates Terminal; `ws.sh switch <board>` when that script exists, else `tmux switch-client`; a button **Allow once** / **Run** when the line can be applied, see Actions). When terminal-notifier refuses (not allowed in System Settings > Notifications yet: exit 3) or is missing: `osascript display notification`, without click or button.
 - At most one notification per tab per 20 s (timestamp file `state/<pane>.notified`).
-- Settings (⚙ text menu `Ctrl-b G` > Notifications, or `settings.sh set`): `notifications.enabled`, `.input`, `.review`, `.done` (all on by default), `.sound` (off by default).
+- Settings (⚙ Settings window > Notifications, the text menu `Ctrl-b G`, or `settings.sh set`): `notifications.enabled`, `.input`, `.review`, `.done` (all on by default), `.sound` (off by default).
 - Tests: `MT_NOTIFIER` / `MT_OSASCRIPT` replace the two programs; `MT_NOTIFIER_NATIVE` replaces the notifier app's program; `MT_NOTIFY_LOG=<file>` appends what would be sent (last field: the backend that would send it) instead of sending (the test harness always sets it); `MT_NOTIFY_FRONT=<app>` replaces the frontmost-app check; `MT_NOTIFY_WINDOW=<s>` replaces the 20 s window.
 
 ## Multi-LLM tabs
@@ -169,7 +177,7 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 
 | Tab | Title bar (first thing on the left) | Tab itself (strength **full**) | Dashboard row | Boards bar |
 |---|---|---|---|---|
-| Claude Code | `✻` on terracotta `#d97757` (`✻ Claude` in a tab 80+ columns wide) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | `✻n` |
+| Claude Code | Claude's mascot in terracotta `#d97757` (with `Claude` in a tab 80+ columns wide). It is drawn by a small font of its own, `app/font/MultitaskTmuxMark.ttf`, installed in `~/Library/Fonts`; without it the mark is `✻`. While Claude works it walks, looks around, winks and sometimes whistles (`MT_ANIM` in `mt.zsh`); it is dizzy and red when it needs input, wears sunglasses, in blue, for a review, smiles when ready and sleeps when idle for a day (`MT_FACE`; faces from `app/font/MultitaskTmuxFaces.ttf`) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | mascot + n |
 | ChatGPT (Codex) | `>_` black on white (`>_ ChatGPT` when wide) | near black `#131619`, neutral text `#ececec` | `Codex` in white | `>_n` |
 | Perplexity | `◈` on turquoise `#20b8cd` (`◈ Perplexity` when wide) | your Terminal colours | `Perplexity` in turquoise | `◈n` |
 | Antigravity | `✦` white on blue `#3b6fe0` | your Terminal colours | `Antigravity ○ open` (no hooks: the board cannot tell what it is doing) | `✦n` |
@@ -222,7 +230,7 @@ An agent that produced a file, or you from any tab, runs:
 - Tests: `MT_VIEW_NOOPEN=1` never opens a window or an app (the command goes to `state/view/window.log`), never asks macOS anything and never notifies unless `MT_NOTIFY_LOG` is set; a server started that way says so in `server.json`, and every later command for it (a tmux hook included) follows. `MT_VIEW_GEOM=<json>` stands in for the Terminal window and the screens; the native viewer is used only when `MT_VIEWER_APP` names one (a test stands in for it by asking `/api/shell` itself); `MT_VIEW_IDLE` / `MT_VIEW_WAIT` replace the 30 min and the 10 min (seconds).
 
 ## Tests
-`tests/run.sh [file-filter] [test-filter]` runs everything on an isolated tmux server with temporary settings and state (never the live board).
+`tests/run.sh [file-filter] [test-filter]` runs everything on an isolated tmux server with temporary settings and state (never the live board). Tests run five at a time (`MT_JOBS`), each in its own process; a failed one is tried once more alone (`FLAKY` if it then passes); `MT_TIMES=<file>` writes the time of each.
 
 ## Files
 | File | Role |
@@ -233,7 +241,7 @@ An agent that produced a file, or you from any tab, runs:
 | `mt.zsh` | shared helpers: content left edge after the bar, idle text, the per-board model and the row map used by the bar, `ws.sh click` and `ws.sh list`, the model look (colours, which model a tab runs) |
 | `gitbar.py` | background refresher of the bar's git line (`state/git.<board>`, per-repository and pull-request caches) |
 | `mt_last.py` | `state/<pane>.last`: what a waiting tab wants in one clean line; the git allowlist and the "only a git command is left" detection |
-| `act.py` | applies a line: allow a permission once, type the git command (click from the bar, the dashboard, the notification, or by itself); `state/actions.log` |
+| `act.py` | applies a line: allow a permission once, type the git command (click from the dashboard, the notification, or by itself); `state/actions.log` |
 | `style.sh` | borders, state badges, `Ctrl-b C` binding |
 | `dashboard.sh` | the one dashboard: per-pane state, counts, load, for the board it is on (works it out every tick; 2 s while something works or you were active in the last minute, else 5 s) |
 | `llm.sh` | starts Claude Code, Codex, Perplexity, or a shell from the title bar or a new tab |
@@ -244,15 +252,17 @@ An agent that produced a file, or you from any tab, runs:
 | `app/viewer/` | native viewer shell (AppKit + WebKit, `build.sh`): floating panels over the terminal, full screen included |
 | `codex-hook.py`, `codex_usage.py` | native Codex lifecycle hooks and available usage snapshots |
 | `notify.py` | macOS notification when a tab needs you and you are not looking at it |
+| `app/hover/` | the hover helper (`build.sh`): the title-bar icon under the mouse, in the tmux option `@hover` |
 | `app/notifier/` | notifier apps (`build.sh`): post the banners as their own app so the left icon is the board's or the CRM's logo; run click / button commands |
 | `mt_state.py` | state files, pane options, and alerts shared by the hooks |
 | `state-hook.py` | Claude Code hook (global `~/.claude/settings.json`): writes `state/<pane>` = working / input / review |
 | `crm_box.py`, `crmdash.sh`, `crm-popup.sh` | CRM outreach goals vs done, human checks, monthly cost (no Claude, reads the local CRM) |
 | `name.sh`, `rename.py`, `name_prompt.py` | names (tab `@name`, board `@task_name`), rename box, Haiku prompt + clean-up |
 | `app/settings/` | settings window (SwiftUI, `--selftest`, `--snapshot <section> out.png`) |
-| `tabs.sh` | + / ✕ / ◉ / ⇱ actions |
+| `tabs.sh` | + / ✕ / − (minimize, restore) / ⇱ actions |
 | `lock.sh`, `move.sh`, `relabel.sh` | dashboard lock, arrow moves, position labels |
-| `statusline-tee.sh` | status line wrapper: saves Context/Usage/Weekly for the dashboard, hides those lines inside boards |
+| `mt_bg.py` | status of Claude sessions running in the background service ("← agents"), for the tab that shows them |
+| `statusline-tee.sh` | status line wrapper: saves Context/Usage/Weekly for the dashboard, then prints claude-hud unchanged (same lines in every tab) |
 | `settings.sh`, `defaults.json` | settings store, ⚙ menus, apply to all boards |
 | `alerts.sh` | fill / outline / blink alerts, acknowledgement on focus, single blink loop; tab colours of the model look |
 | `layout.sh` | grid ↔ banner switching (break-pane / join-pane only), banner add, sizing |
@@ -265,7 +275,7 @@ An agent that produced a file, or you from any tab, runs:
 One dashboard and one bar run for all boards (before: one dashboard and one CRM box per board, each on a 2 s loop). The dashboard re-checks the lock and the labels only when the layout or the pane list changed, reads its colours once (again when the settings file changes), and starts `agent.py rows` only when `state/agents/` holds something changed in the last 2 h. `alerts.sh apply` stays one scan for every board.
 
 ## States
-- **NEEDS INPUT** (red): permission prompt, AskUserQuestion, or a question with nothing produced.
+- **✋ input**: permission prompt, AskUserQuestion, or a question with nothing produced.
 - **REVIEW** (blue): the agent edited, published, or left an answer.
 - **working** (green).
 

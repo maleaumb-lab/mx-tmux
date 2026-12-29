@@ -20,13 +20,15 @@ make_card() {   # a floating card in the top right corner of the tab, focus stay
   alive $p || return 0
   [[ $(tmux display -p -t $p '#{pane_floating_flag}') == 0 ]] || return 0
   geometry || return 0
-  local c prev; prev=$(tmux list-panes -t $p -f '#{pane_active}' -F '#{pane_id}' 2>/dev/null | head -1)   # the tab the user is in: it keeps the focus
-  c=$(tmux new-pane -P -F '#{pane_id}' -t $p -x $cw -y $ch -X $cx -Y $cy \
+  local c      # -d: never takes the focus (two redraws at once could otherwise leave it on the card)
+  c=$(tmux new-pane -d -P -F '#{pane_id}' -t $p -x $cw -y $ch -X $cx -Y $cy \
       "/usr/bin/python3 '$R/note_card.py' '$p'" 2>/dev/null) || return 0
   tmux set -p -t $c @label NOTE \; set -p -t $c @card_of $p \; set -p -t $c @closable 0
   tmux set -p -t $p @note_card $c \; set -p -t $p @note_show 1 \; set -p -t $p @note_at "$(origin_geo)"
-  [[ -n $prev ]] && tmux select-pane -t $prev 2>/dev/null
+  true
 }
+# one at a time per tab: a resize can call `sync` twice at once, and each would open its own card
+[[ $1 == (set|show|sync) ]] && { zmodload zsh/system; : >> "$f.lock"; zsystem flock -t 5 "$f.lock"; } 2>/dev/null
 case $1 in
   get) [[ -f $f ]] && cat $f; true ;;
   set) cat > $f.tmp

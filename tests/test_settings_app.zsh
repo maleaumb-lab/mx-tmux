@@ -2,7 +2,7 @@ APPBIN="$HOME/Applications/MultitaskTmux Settings.app/Contents/MacOS/MultitaskTm
 test_selftest_when_built() {
   t_env; trap t_teardown EXIT
   [[ -x $APPBIN ]] || { print "skipped: settings window not built"; return 0; }
-  out=$(MT_ROOT=$ROOT "$APPBIN" --selftest); assert_has "$out" "ok colours=" selftest &&
+  out=$(MT_ROOT=$ROOT "$APPBIN" --selftest); assert_has "$out" "ok colours=" selftest && assert_has "$out" "notifications=5" "notifications page" &&
   assert_eq "$(MT_ROOT=$ROOT "$APPBIN" --selftest palette colour27)" "#005fff" palette
 }
 test_gear_binding_opens_app() {

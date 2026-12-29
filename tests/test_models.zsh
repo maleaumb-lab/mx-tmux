@@ -24,6 +24,10 @@ test_models_show_in_title_dashboard_and_boards_bar() {
     tmux set -p -t $p @llm $m \; set -p -t $p @llm_run x
     title=$(tmux display -p -t $p "$(tmux show -v -t board pane-border-format)"); assert_has "$title" " $MT_LOOK[$m.mark] " "title $m" || return 1
     d=$(mt_model; print -r -- "$B_LLM[board.$m]"); assert_eq "$d" 1 "count $m" || return 1
+    tmux set -p -t $p @state working
+    assert_has "$("$ROOT/sidebar.sh" frame 34 40 | sed $'s/\e\\[[0-9;?]*[a-zA-Z]//g' | grep 'T1 ')" "$MT_LOOK[$m.mark]" "row of $m in the boards bar" || return 1
+    assert_has "$("$ROOT/sidebar.sh" frame 34 40 | grep 'T1')" "working" "status of $m in the boards bar" || return 1
+    tmux set -pu -t $p @state
   done
   tmux set -p -t $p @llm shell \; set -pu -t $p @llm_run
   assert_eq "$(mt_model; print -r -- "${#B_LLM}")" 0 'a shell counts as no model'

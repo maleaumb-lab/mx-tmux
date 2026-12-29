@@ -12,14 +12,25 @@ try:
 except Exception:   # update in progress: the states still work, only the one-line summary is skipped
     mt_last = None
 pane = os.environ.get("TMUX_PANE")
-if not pane:
-    sys.exit(0)
 event = sys.argv[1]
 try:
     data = json.load(sys.stdin)
 except Exception:
     data = {}
-base = state_path(pane)
+if pane:
+    base = state_path(pane)
+else:            # no tab of its own: a session in Claude Code's background service, maybe shown in a tab (mt_bg.py)
+    import mt_bg
+    sid = data.get("session_id") if isinstance(data, dict) else None
+    if not isinstance(sid, str) or not mt_bg.is_background(sid):
+        sys.exit(0)
+    if event == "SessionEnd":
+        mt_bg.forget(sid)
+        sys.exit(0)
+    pane, base = mt_bg.pane_of(sid), mt_bg.saved(sid)
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    def put(_pane, state, note=""):
+        mt_bg.put(sid, state, note)
 PRODUCING = {"Edit", "Write", "NotebookEdit", "Artifact"}
 
 def last_text():
@@ -46,12 +57,14 @@ def last_text():
 
 def last(kind, text, probe=""):   # state/<pane>.last: what the tab wants, shown in the bar, the dashboard, the notification
     try:
-        return mt_last.put(pane, kind, text, probe) if mt_last else ""
+        return mt_last.put(pane, kind, text, probe) if mt_last and pane else ""
     except Exception:
         return ""
 
 tool = data.get("tool_name", "")
 def tag(llm):   # a Claude typed by hand (not through the ▷ launcher) still shows as Claude; the launcher owns its own tabs
+    if not os.environ.get("TMUX_PANE"):
+        return
     import subprocess
     run = subprocess.run(["tmux", "show", "-p", "-v", "-t", pane, "@llm_run"], capture_output=True, text=True).stdout.strip()
     if not run:

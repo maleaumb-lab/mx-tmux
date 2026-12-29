@@ -1,15 +1,16 @@
 #!/bin/zsh
-# sidebar.sh : the left bar. Lists the boards, their state badges in the colours from Settings, idle time;
-# the board on screen is highlighted. One `tmux list-panes -a` per refresh, no jq / python in the loop.
-#   BOARDS            row 0
-#  ▶1 Sales       ✕   rows 1,3,5..  name (click = switch, ✕ twice = close)
-#     ✋1 ✔2 ●1  ✎ ▲ ▼  badges, or "○ 3 shells" / "○ ready" / "idle 2d 3h"; on the board on screen: rename, move up / down
-#   ✓ git push origin   only while a tab waits: what its most urgent tab wants. ✓ = allow that permission once,
-#                       ▶ = type the one git command its answer asked for (act.py); else the plain line
-#     main ●3 ↑2 ↓1 +1  only in a git repository: branch, changed files, ahead / behind, other repositories, pull request
-#                       where the badge row has room: how many tabs run each model, in their product's colour (model look)
-#                     blank
+# sidebar.sh : the left bar. Lists the boards and, under each, its tabs one per row with what each one is doing, in the colours
+# from Settings; the board on screen is highlighted. One `tmux list-panes -a` per refresh, no jq / python in the loop.
+#  ⌵ Sales            ✎ ▲ ▼  ✕     ⌵ folds the board (> opens it; a dot tells when a folded one needs you); click = switch, ✕ twice = close; on the board on screen: rename, move up / down
+#    ▟█▙ T1 Audit  ○ review     a tab: the mark of its AI (Claude: its mascot, three columns), $ shell; its label; the name you gave it; its status. Click = go to that tab
+#    ▟█▙ T2        ○ input            (what it asks, and the ✋, are in the tab itself and in the notification)
+#   ── minimized ─────────
+#    ▟█▙ Audit     ○ working ↗  a minimized tab: its name (or folder), no number; click = back on its board, as the last tab: click its ↗ (the rest of the row does nothing)
+#     git: main ●3 ↑2 ↓1 +1        only in a git repository: branch, changed files, ahead / behind, other repositories, pull request
 #   + New board
+#   ──── 17:12 Mon 28 Dec ────   the time, above the usage
+#   Claude 5h  ██░░░░ 30% 4h       at the very bottom: usage, time to reset, the machine (state/usage.bar, from dashboard.sh)
+# A bar narrower than 19 columns shows a status as its mark alone. A bar too short for every tab folds boards into one row of counts.
 # mt_rows (mt.zsh) decides which row shows what; `ws.sh click` reads the same map, and state/bar.map (written here) for
 # what was really drawn (buttons). `sidebar.sh frame` prints one frame and exits (tests).
 # Git never runs here: gitbar.py refreshes state/git.<board> in the background (30 s per repository, and after a switch).
@@ -19,18 +20,29 @@ R=${0:A:h}; source "$R/mt.zsh"
 SD=${MT_STATE:-$HOME/.config/tmux-board/state}
 SETTINGS=${MT_SETTINGS:-$HOME/.config/multitasktmux/settings.json}
 N=$'\e[0m'; G=$'\e[38;5;245m'; K=$'\e[K'
-OK=$'\e[48;5;28;38;5;231;1m'; YL=$'\e[38;5;220m'; DIM=$'\e[38;5;250m'
+YL=$'\e[38;5;220m'; DIM=$'\e[38;5;250m'
 zmodload -F zsh/files b:zf_mv b:zf_rm 2>/dev/null
-typeset -A GIT_ASKED; ACT_ON=true; GIT_ON=true; MAP=""; LASTMAP=$'\x00'
+typeset -A GIT_ASKED; GIT_ON=true; MAP=""; LASTMAP=$'\x00'
 load2() {  # the bar's own switches (one more settings read, only when the settings change)
-  local -a v; v=("${(@f)$("$R/settings.sh" get-many actions.enabled git.enabled)}")
-  ACT_ON=$v[1] GIT_ON=$v[2]
+  GIT_ON=$("$R/settings.sh" get git.enabled)
   [[ $GIT_ON == false ]] && zf_rm -f $SD/git.board*(N) 2>/dev/null
   true
 }
-save_map() {  # state/bar.map: the buttons of the frame just drawn ("row|ctl|board", "row|act|pane|id|last column")
+save_map() {  # state/bar.map: the buttons of the frame just drawn ("row|ctl|board|first column|step", "row|min|tab|first column")
   [[ $MAP == "$LASTMAP" ]] && return 0
   print -rn -- "$MAP" >| $SD/bar.map.tmp 2>/dev/null && zf_mv -f $SD/bar.map.tmp $SD/bar.map 2>/dev/null && LASTMAP=$MAP
+}
+# ↗ of the minimized tabs: grey, blue like ⇱ under the mouse (app/hover names it in @hover)
+typeset -A ARROW; HOVER=""; LASTARROWS="-"
+arrow() { local c=$G; [[ $HOVER == "$TMUX_PANE-r$1" ]] && c=$'\e[38;5;39m'; REPLY="$c$2 ↗ "$'\e[0m'; }   # arrow <row> <tint of the row>
+arrows() {  # the mouse moved on or off a ↗: only those are redrawn
+  local y o=""; HOVER=$(tmux show -gv @hover 2>/dev/null)
+  for y in ${(k)ARROW}; do arrow $y "$ARROW[$y]"; o+=$'\e['"$(( y + 1 ));$(( OWN_W - 2 ))H$REPLY"; done
+  print -rn -- "$o"
+}
+tell_arrows() {  # their rows, for the hover helper
+  local a="${(on)${(k)ARROW}}"; [[ $a == "$LASTARROWS" ]] && return 0
+  tmux set -p -t "$TMUX_PANE" @arrows "$a" 2>/dev/null; LASTARROWS=$a
 }
 git_refresh() {  # git_refresh <forced 0|1> : ask gitbar.py (background) about the boards whose git line is old or whose tab moved
   local force=$1 s ttl now=$EPOCHSECONDS; local -a ask
@@ -51,146 +63,231 @@ bgcode() {  # tmux colour name of a fill shade -> SGR background
   case $1 in colour<->) print -r -- "48;5;${1#colour}" ;; *) print -r -- "48;5;235" ;; esac
 }
 typeset -gA LC   # model look: each model's colour
+typeset -gA LC   # model look: each model's colour
 load() {  # one settings read (2 extra for the shades), again only when the settings file changes
   local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.highlight colours.input colours.review colours.working alerts.enabled alerts.input.fill alerts.input.blink alerts.review.fill alerts.review.blink llm_look.enabled)}")
   HI=$'\e[1;38;'"$(mt_sgr "$v[1]" '5;220')m"
-  IN=$'\e[48;'"$(mt_sgr "$v[2]" '5;160');38;5;231;1m"; RV=$'\e[48;'"$(mt_sgr "$v[3]" '5;27');38;5;231;1m"; WK=$'\e[38;'"$(mt_sgr "$v[4]" '5;41')m"
-  EN=$v[5] F_input=$v[6] B_input=$v[7] F_review=$v[8] B_review=$v[9] LKE=$v[10]
+  IN=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[claude.ask]" '5;196')m"      # the red of the mascot that needs you
+  mt_review "$v[3]"; RV=$'\e[1;38;'"$(mt_sgr "$REPLY" '5;75')m"; WK=$'\e[38;'"$(mt_sgr "$v[4]" '5;41')m"
+  EN=$v[5] F_input=$v[6] F_review=$v[8] LKE=$v[10]
+  RVF=${RV/1;/}      # the same blue, not bold (bold smears the mascot)
+  LCA=$'\e[38;'"$(mt_sgr "$MT_LOOK[claude.ask]" '5;196')m"
   local m; for m in $MT_LLMS; do LC[$m]=$'\e[38;'"$(mt_sgr "$MT_LOOK[$m.acc]" '5;255')m"; done
   SH_input=$'\e['"$(bgcode "$("$R/settings.sh" shade input)")m"; SH_review=$'\e['"$(bgcode "$("$R/settings.sh" shade review)")m"
 }
-frame() {  # frame <width> <height> <blink phase> : draws from the model already loaded
-  local W=$1 H=$2 phase=$3 out=$'\e[H' rows=0 i=0 s name bg mark num tail line2 plain pad n=$#BOARDS x marks mlen m
-  local ctl ap aid ak at badge avail gts gb gd ga gh gm gpr gslow suf csuf k; local -a gplain gcol
-  BLINKING=0; MAP=""; mt_rows $H
-  out+="${G} BOARDS${N}${K}"; rows=1
-  for s in $BOARDS; do
-    ((i++)); (( R_SHOW[$s] )) || break
-    bg=""
-    if [[ $EN == true ]]; then
-      if [[ $F_input == true ]] && (( B_INU[$s] > 0 )); then bg=$SH_input
-      elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
+status() {  # status <status> <seen> : ST_T its text, ST_C its colour ("" = grey), ST_BG the row's tint
+  local st=$1 seen=$2 hot=0; ST_T="" ST_C=$G ST_BG=""
+  case $st in
+    input)   ST_T="○ input"; ST_C=$IN; hot=$(( ! seen )) ;;
+    review)  ST_T="○ review"; ST_C=$RV; hot=1 ;;
+    working) ST_T="○ working"; ST_C=$WK ;;
+    shell)   ST_T="○ shell" ;;
+    run:*)   ST_T="○ ${st#run:}" ;;
+    idle:*)  mt_idle ${st#idle:}; ST_T="○ $REPLY"; (( ${#ST_T} > SW )) && ST_T=${ST_T% *}; (( ${#ST_T} > SW )) && ST_T="○ ${ST_T##* }" ;;   # less room: "○ idle 12d", "○ 12d"
+    *)       ST_T="○ ready" ;;
+  esac
+  if (( SW < 9 )); then case $st in review) ST_T="✔" ;; working) ST_T="●" ;; *) ST_T="○" ;; esac; fi
+  (( hot )) && [[ $EN == true && ${(P)${:-F_$st}} == true ]] && ST_BG=${(P)${:-SH_$st}}; true
+}
+fit() {  # fit <text> <columns> : REPLY = the text cut (with …) or padded to exactly that many columns
+  local w=$(( $2 - 1 )); REPLY=$1; (( w < 0 )) && w=0
+  (( ${(m)#REPLY} > $2 )) && REPLY="${(mr:$w:)REPLY}…"
+  REPLY=${(mr:$2:)REPLY}
+}
+summary() {  # summary <board> <width> : one row of counts, when the bar has no room for the board's tabs
+  local s=$1 W=$2 plain=3 t; REPLY="   "
+  if (( B_IN[$s] > 0 )); then
+    REPLY+="${IN} ○${B_IN[$s]} ${N}${bg} "; (( plain += 4 + ${#B_IN[$s]} ))
+  fi
+  if (( B_RV[$s] > 0 )); then
+    REPLY+="${RV} ✔${B_RV[$s]} ${N}${bg} "; (( plain += 4 + ${#B_RV[$s]} ))
+  fi
+  if (( B_WK[$s] > 0 )); then REPLY+="${WK}●${B_WK[$s]}${N}${bg}"; (( plain += 1 + ${#B_WK[$s]} )); fi
+  if (( plain == 3 )); then
+    local line2=$REPLY; mt_idle ${B_IDLE[$s]}; t=$REPLY
+    if [[ -n $t ]]; then :
+    elif (( B_TABS[$s] > 0 && B_SHELLS[$s] == B_TABS[$s] )); then t="○ ${B_TABS[$s]} shell"; (( B_TABS[$s] > 1 )) && t+="s"
+    else t="○ ready"; fi
+    t=${t[1,$(( W - 3 ))]}; REPLY="${line2}${G}${t}${N}${bg}"; (( plain += ${#t} ))
+  fi
+  plain=$(( W - plain )); (( plain < 0 )) && plain=0
+  REPLY+=${(l:$plain:: :)}
+}
+usage_row() {  # usage_row <line of USE> <width> : "lim|<name>|<percent>|<reset epoch>" or "kv|<name>|<value>|<name>|<value>" (values start in the same columns); each kind is a block of fixed width in the middle of the bar
+  local -a f=("${(@s:|:)1}"); local W=$2 p left t c n lw=11; (( $2 < 28 )) && lw=4
+  local m g=3; (( W < 24 )) && g=1
+  [[ $f[1] == kv ]] && m=$(( (W - 19 - g) / 2 )) || m=$(( (W - lw - 15) / 2 )); (( m < 1 )) && m=1; m=${(l:$m:: :)}      # the left margin
+  if [[ $f[1] == kv ]]; then
+    t="$m${(r:5:)f[2]}${(r:5:)f[3]}"; [[ -n $f[4] ]] && { t+=${(l:$g:: :)}; t+="${(r:5:)f[4]}${(r:5:)f[5]}"; }
+    fit "$t" $W; REPLY="${G}${REPLY}"; return
+  fi
+  if [[ $f[1] != lim ]]; then fit " $f[2]" $W; REPLY="${G}${REPLY}"; return; fi
+  t=$f[2]; (( W < 28 )) && t=${t#* }; t="$m${(r:$lw:)t} "
+  if [[ $f[3] != <-> ]]; then fit "${t}n/a" $W; REPLY="${G}${REPLY}"; return; fi
+  p=$f[3]; left=$(( f[4] - EPOCHSECONDS ))
+  if (( left <= 0 )); then left=now; elif (( left >= 86400 )); then left="$(( left / 86400 ))d"; elif (( left >= 3600 )); then left="$(( left / 3600 ))h"; else left="$(( left / 60 ))m"; fi
+  n=$(( (p + 8) / 17 )); (( n > 6 )) && n=6
+  c=$'\e[38;5;41m'; (( p >= 70 )) && c=$YL; (( p >= 90 )) && c=$'\e[38;5;203m'
+  local tail=" ${(l:3:)p}% "; fit "$left" $(( W - ${#t} - 6 - ${#tail} ))
+  REPLY="${t}${c}${(l:$n::█:)}"$'\e[38;5;240m'"${(l:$(( 6 - n ))::░:)}${N}${tail}${G}${REPLY}"
+}
+FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0; typeset -a FACE_AT PLAY   # the face of the working Claude tabs, when it changes, where they are drawn
+face() {  # the next face once the time of this one is over (MT_ANIM); only the mascots are redrawn. Nothing works: the normal face
+  local y o=""
+  if (( ! $#MT_ANIM || ! $#FACE_AT )); then
+    [[ $FACE == "$MT_LOOK[claude.mark]" ]] && return 0
+    FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0; PLAY=()
+  else
+    (( EPOCHREALTIME < FACE_END )) && return 0
+    (( STEP++ ))
+    if (( STEP > $#PLAY )); then      # a new round
+      STEP=1; if (( $#PLAY && RANDOM % ${MT_WHISTLE_ODDS:-10} == 0 )); then PLAY=($MT_WHISTLE); else PLAY=($MT_ANIM); fi
     fi
-    # row 1: marker, number, name, ✕
-    [[ $s == $HERE ]] && mark="▶" || mark=" "
-    num="$mark$i "; tail=""; x=0
-    if (( n > 1 )); then
-      if [[ ${B_ARMED[$s]} == 1 ]]; then tail=" ✕ Close? "; x=10; else tail=" ✕ "; x=3; fi
-    fi
-    name=${B_NAME[$s]}; name=${name[1,$(( W - ${#num} - x ))]}
-    pad=$(( W - ${#num} - ${#name} - x )); (( pad < 0 )) && pad=0
-    out+=$'\n'"${bg}"
-    if [[ $s == $HERE ]]; then out+="${HI}${num}${name}${N}${bg}"; else out+="${num}${name}"; fi
-    out+="${(l:$pad:: :)}"
-    if (( x == 10 )); then out+=$'\e[48;5;196;38;5;231;1m'"${tail}${N}"; elif (( x == 3 )); then out+=$'\e[38;5;241m'"${tail}${N}"; fi
-    out+="${N}"
-    # row 2: badges, else what the board is doing
-    line2="   "; plain=3
-    if (( B_IN[$s] > 0 )); then
-      if [[ $EN == true && $B_input == true ]] && (( B_INU[$s] > 0 )); then BLINKING=1; fi
-      if [[ $EN == true && $B_input == true ]] && (( B_INU[$s] > 0 && phase == 0 )); then line2+="${bg} ✋${B_IN[$s]} "
-      else line2+="${IN} ✋${B_IN[$s]} ${N}${bg}"; fi
-      line2+=" "; (( plain += 5 + ${#B_IN[$s]} ))   # ✋ is two columns wide
-    fi
-    if (( B_RV[$s] > 0 )); then
-      [[ $EN == true && $B_review == true ]] && BLINKING=1
-      if [[ $EN == true && $B_review == true ]] && (( phase == 0 )); then line2+="${bg} ✔${B_RV[$s]} "
-      else line2+="${RV} ✔${B_RV[$s]} ${N}${bg}"; fi
-      line2+=" "; (( plain += 4 + ${#B_RV[$s]} ))
-    fi
-    if (( B_WK[$s] > 0 )); then line2+="${WK}●${B_WK[$s]}${N}${bg}"; (( plain += 1 + ${#B_WK[$s]} )); fi
-    if (( plain == 3 )); then
-      mt_idle ${B_IDLE[$s]}; local t=$REPLY
-      if [[ -n $t ]]; then :
-      elif (( B_TABS[$s] > 0 && B_SHELLS[$s] == B_TABS[$s] )); then t="○ ${B_TABS[$s]} shell"; (( B_TABS[$s] > 1 )) && t+="s"
-      else t="○ ready"; fi
-      t=${t[1,$(( W - 3 ))]}; line2+="${G}${t}${N}${bg}"; (( plain += ${#t} ))
-    fi
-    pad=$(( W - plain )); (( pad < 0 )) && pad=0
-    ctl=""
-    if [[ $s == $HERE ]] && (( pad >= 7 )); then   # the board on screen: ✎ rename, ▲ ▼ move (ws.sh click reads the same 7 columns)
-      (( pad -= 7 )); MAP+="$(( rows + 1 ))|ctl|$s"$'\n'
-      if (( n > 1 )); then ctl="${G} ✎ ▲ ▼ ${N}"; else ctl="${G} ✎     ${N}"; fi
-    elif [[ $s == $HERE ]] && (( pad >= 4 )); then   # little room left by the badges: the same three, packed in the last 3 columns
-      (( pad -= 4 )); MAP+="$(( rows + 1 ))|ctc|$s"$'\n'
-      if (( n > 1 )); then ctl="${G} ✎▲▼${N}"; else ctl="${G} ✎  ${N}"; fi
-    fi
-    marks="" mlen=0   # model look: ✻n >_n at the right end, only when the row has room for them
-    if [[ $LKE == true ]]; then
-      for m in $MT_LLMS; do
-        x=${B_LLM[$s.$m]:-0}; (( x > 0 )) || continue
-        (( mlen > 0 )) && { marks+=" "; (( mlen++ )); }
-        marks+="${LC[$m]}${MT_LOOK[$m.mark]}${x}${N}${bg}"; (( mlen += ${#MT_LOOK[$m.mark]} + ${#x} ))
-      done
-      (( mlen > 0 && pad >= mlen + 2 )) && { (( pad -= mlen + 1 )); marks+=" "; } || marks=""
-    fi
-    out+=$'\n'"${bg}${line2}${(l:$pad:: :)}${marks}${ctl}${N}"
-    (( rows += 2 ))
-    if (( R_ACT[$s] )); then    # what the most urgent waiting tab wants; a button when it can be applied from here
-      IFS=$'\t' read -r ap aid ak at <<< "${B_ACT[$s]}"
-      badge=""
-      if [[ $ACT_ON != false ]]; then
-        case $ak in permission) badge="✓"; (( W >= 30 )) && badge="✓ allow" ;; git) badge="▶"; (( W >= 30 )) && badge="▶ run" ;; esac
-      fi
-      if [[ -n $badge ]]; then
-        avail=$(( W - ${#badge} - 4 )); MAP+="$rows|act|$ap|$aid|$(( ${#badge} + 3 ))"$'\n'
-        line2="${bg} ${OK} ${badge} ${N}${bg} "
-      else
-        [[ $ak == (permission|ask) ]] && at="permission: $at"
-        avail=$(( W - 3 )); line2="${bg}   "
-        [[ $ak == (answer|sent) ]] && line2+=$G
-      fi
-      (( ${(m)#at} > avail )) && at="${(mr:$(( avail - 1 )):)at}…"
-      out+=$'\n'"${line2}${(mr:$avail:)at}${N}"
-      (( rows++ ))
-    fi
-    if (( R_GIT[$s] )); then    # branch ●changed ↑ahead ↓behind +other repositories #pull request
-      IFS='|' read -r gts gb gd ga gh gm gpr gslow <<< "${B_GIT[$s]}"
-      suf=""; csuf=""
-      [[ $gd == '?' || ( $gd == <-> && $gd != 0 ) ]] && { suf+=" ●$gd"; csuf+=" ${YL}●$gd${G}"; }
-      local dsuf=$suf dcsuf=$csuf
-      [[ $ga == <-> && $ga != 0 ]] && { suf+=" ↑$ga"; csuf+=" ↑$ga"; }
-      [[ $gh == <-> && $gh != 0 ]] && { suf+=" ↓$gh"; csuf+=" ↓$gh"; }
-      [[ $gm == <-> && $gm != 0 ]] && gm=" +$gm" || gm=""
-      [[ -n $gpr ]] && gpr=" $gpr"
-      gplain=("$suf$gm$gpr" "$suf$gm" "$suf" "$dsuf" ""); gcol=("$csuf$gm$gpr" "$csuf$gm" "$csuf" "$dcsuf" "")
-      avail=$(( W - 3 ))
-      for k in 1 2 3 4 5; do (( avail - ${#gplain[k]} >= (${#gb} < 6 ? ${#gb} : 6) )) && break; done
-      x=$(( avail - ${#gplain[k]} )); (( x < 1 )) && x=1
-      (( ${#gb} > x )) && gb="${gb[1,x-1]}…"
-      pad=$(( avail - ${#gb} - ${#gplain[k]} )); (( pad < 0 )) && pad=0
-      out+=$'\n'"${bg}   ${DIM}${gb}${G}${gcol[k]}${N}${bg}${(l:$pad:: :)}${N}"
-      (( rows++ ))
-    fi
+    FACE=${PLAY[STEP]%:*}; FACE_END=$(( EPOCHREALTIME + ${PLAY[STEP]##*:} ))
+    for y in $FACE_AT; do o+=$'\e['"$y;3H${FACE_C}${FACE}${N}"; done
+  fi
+  print -rn -- "$o"$'\e]2;face '"$FACE"$'\a'     # the title: tmux redraws the title rows, nothing else
+}
+mark() {  # the icon of the row being drawn: mk its text, mc its colour (reads llm, st and y of frame)
+  if [[ $llm == $~MT_ANY ]]; then mk=$MT_LOOK[$llm.mark] mc=$LC[$llm]; else mk='$' mc=$G; fi
+  [[ $LKE == true ]] || mc=$G
+  [[ $llm == claude ]] || return 0
+  if [[ $st == working ]]; then mk=$FACE FACE_C=$mc; FACE_AT+=($(( y + 1 ))); return 0; fi
+  mk=${MT_FACE[${st%%:*}]:-$mk}
+  if [[ $LKE == true ]] && (( $#MT_FACE )); then case $st in input) mc=$LCA ;; review) mc=$RVF ;; esac; fi
+  true
+}
+typeset -A IDLE
+idle_marks() {  # @idle = 1 on a Claude tab where nothing happened for a day (its title sleeps too); tmux is only told what changed
+  local s r v; local -a f q
+  (( $#MT_FACE )) || return 0
+  for s in $BOARDS; do for r in ${(f)B_ROWS[$s]}; do
+    f=("${(@ps:\t:)r}"); [[ $f[3] == claude ]] || continue
+    v=0; [[ $f[4] == idle:* ]] && v=1
+    [[ ${IDLE[$f[2]]} == $v ]] || { IDLE[$f[2]]=$v; q+=(set -p -t $f[2] @idle $v ";"); }
+  done; done
+  (( $#q )) && tmux "${q[@]}" 2>/dev/null; true
+}
+frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the model already loaded
+  local W=$1 H=$2 out=$'\e[H' i s r row kind y bg num tail name x cx pad n=$#BOARDS avail k
+  local gts gb gd ga gh gm gpr gslow suf csuf lab id llm st seen sel nm mk mc NC=0; local -a gplain gcol
+  local dot; local -A R; local SW=$(( W - 10 )) ST_T ST_C ST_BG   # "  <mark> T2  " + status (less the names, when a tab has one)
+  MAP=""; FACE_AT=(); ARROW=(); mt_rows $H
+  for s in $BOARDS; do for r in ${(f)B_ROWS[$s]} ${(f)B_MIN[$s]}; do R[${${r#*$'\t'}%%$'\t'*}]=$r; done; done
+  # a column for the names of the tabs, as wide as the longest one shown, as far as the status leaves room (none in a narrow bar)
+  pad=20; for row in ${(M)ROWS:#(tab|min)\|*}; do nm=${R[${row##*|}]}; nm=${"${(@ps:\t:)nm}"[7]}; k=${(m)#nm}
+    [[ $row == min* ]] && { (( k -= 3 )); pad=23; }      # its name starts where the others have their number; room for ↗
+    (( k > NC )) && NC=$k; done
+  (( NC > W - pad )) && NC=$(( W - pad )); (( NC < 4 && W < 24 )) && NC=0
+  (( NC )) && SW=$(( SW - NC - 1 ))
+  for (( y = 0; y < $#ROWS; y++ )); do
+    row=${ROWS[y+1]}; kind=${row%%|*}; s=${${row#*|}%%|*}; bg=""
+    (( y )) && out+=$'\n'
+    case $kind in
+      blank) out+=$K ;;
+      new) out+="${G} + New board${N}${K}" ;;
+      name)   # ⌵ or > (folded), name (board-1, board-2 ... without one), ✎ ▲ ▼ on the board on screen, ✕
+        if [[ $EN == true ]]; then
+          if [[ $F_input == true ]] && (( B_INU[$s] > 0 )); then bg=$SH_input
+          elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
+        fi
+        num="⌵ " dot=""
+        if (( B_FOLD[$s] )); then      # what waits inside: ○ red (input) or blue (review)
+          num="> "; k=$B_MIN[$s]
+          if (( B_IN[$s] > 0 )) || [[ $k == *$'\t'input$'\t'* ]]; then dot=$IN; elif (( B_RV[$s] > 0 )) || [[ $k == *$'\t'review$'\t'* ]]; then dot=$RV; fi
+        fi
+        tail="" x=0 k="" cx=0
+        if (( n > 1 )); then
+          if [[ ${B_ARMED[$s]} == 1 ]]; then tail=" ✕ Close? " x=10; else tail=" ✕ " x=3; fi
+        fi
+        if [[ $s == $HERE ]] && (( x < 10 )); then      # packed in a narrow bar
+          if (( W >= 20 )); then k=" ✎ ▲ ▼" cx=6 r=2; elif (( W >= 14 )); then k=" ✎▲▼" cx=4 r=1; fi
+          (( cx && n == 1 )) && { k=" ✎ " cx=3; }
+          (( cx )) && MAP+="$y|ctl|$s|$(( W - x - cx + 1 ))|$r"$'\n'
+        fi
+        avail=$(( W - ${#num} - x - cx - (${#dot} ? 2 : 0) )); name=${B_NAME[$s]}
+        (( ${(m)#name} > avail )) && { fit "$name" $avail; name=$REPLY; }
+        pad=$(( avail - ${(m)#name} )); (( pad < 0 )) && pad=0
+        [[ $s == $HERE ]] && out+="${bg}${G}${num}${HI}${name}${N}${bg}" || out+="${bg}${G}${num}${N}${bg}${name}"
+        [[ -n $dot ]] && out+=" ${dot}○${N}${bg}"
+        out+="${(l:$pad:: :)}${G}${k}${N}${bg}"
+        if (( x == 10 )); then out+=$'\e[48;5;196;38;5;231;1m'"${tail}"; elif (( x == 3 )); then out+=$'\e[38;5;241m'"${tail}"; fi
+        out+=$N ;;
+      sum)
+        if [[ $EN == true ]]; then
+          if [[ $F_input == true ]] && (( B_INU[$s] > 0 )); then bg=$SH_input
+          elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
+        fi
+        summary $s $W; out+="${bg}${REPLY}${N}" ;;
+      minhead) k=$(( W - 16 )); (( k < 0 )) && k=0; out+=$'  \e[38;5;240m── '"${G}minimized"$' \e[38;5;240m'"${(l:$k::─:)}${N}${K}" ;;
+      min)    # like a tab, with its name in place of the number
+        IFS=$'\t' read -r lab id llm st seen sel nm <<< "${R[${row##*|}]}"
+        k=$(( NC ? NC + 3 : 2 )); x=$SW; (( NC == 0 && W >= 18 )) && { k=8; (( SW -= 6 )); }
+        (( SW = SW > 3 ? SW - 3 : 0 ))
+        mark; status "$st" $seen; bg=$ST_BG; fit "$nm" $k; nm=$REPLY
+        fit "$ST_T" $SW; out+="${bg}  ${mc}${(mr:3:)mk}${N}${bg} ${nm}  ${ST_C}${REPLY}${N}"
+        SW=$x; ARROW[$y]=$bg; arrow $y "$bg"; out+=$REPLY; MAP+="$y|min|${row##*|}|$(( W - 3 ))"$'\n' ;;
+      tab)
+        IFS=$'\t' read -r lab id llm st seen sel nm <<< "${R[${row##*|}]}"
+        status "$st" $seen; bg=$ST_BG
+        mark; name=""
+        [[ $s == $HERE && $sel == 1 ]] && name=$'\e[1m'      # the selected tab
+        (( NC )) && { fit "$nm" $NC; nm=" $REPLY"; } || nm=""
+        fit "$ST_T" $SW
+        out+="${bg}  ${mc}${(mr:3:)mk}${N}${bg} ${name}${(r:2:)lab}${nm}${N}${bg}  ${ST_C}${REPLY}${N}" ;;
+      git)    # branch ●changed ↑ahead ↓behind +other repositories #pull request
+        IFS='|' read -r gts gb gd ga gh gm gpr gslow <<< "${B_GIT[$s]}"
+        suf=""; csuf=""
+        [[ $gd == '?' || ( $gd == <-> && $gd != 0 ) ]] && { suf+=" ●$gd"; csuf+=" ${YL}●$gd${G}"; }
+        local dsuf=$suf dcsuf=$csuf
+        [[ $ga == <-> && $ga != 0 ]] && { suf+=" ↑$ga"; csuf+=" ↑$ga"; }
+        [[ $gh == <-> && $gh != 0 ]] && { suf+=" ↓$gh"; csuf+=" ↓$gh"; }
+        [[ $gm == <-> && $gm != 0 ]] && gm=" +$gm" || gm=""
+        [[ -n $gpr ]] && gpr=" $gpr"
+        gplain=("$suf$gm$gpr" "$suf$gm" "$suf" "$dsuf" ""); gcol=("$csuf$gm$gpr" "$csuf$gm" "$csuf" "$dcsuf" "")
+        r="   "; (( W >= 28 )) && r="   git: "
+        avail=$(( W - ${#r} ))
+        for k in 1 2 3 4 5; do (( avail - ${#gplain[k]} >= (${#gb} < 6 ? ${#gb} : 6) )) && break; done
+        x=$(( avail - ${#gplain[k]} )); (( x < 1 )) && x=1
+        (( ${#gb} > x )) && gb="${gb[1,x-1]}…"
+        pad=$(( avail - ${#gb} - ${#gplain[k]} )); (( pad < 0 )) && pad=0
+        out+="${G}${r}${DIM}${gb}${G}${gcol[k]}${N}${(l:$pad:: :)}" ;;
+      date)   # ──── 17:12 Mon 28 Dec ────
+        strftime -s name '%H:%M %a %d %b' $EPOCHSECONDS; (( W < 22 )) && name=${name%% *}
+        x=$(( W - ${#name} - 4 )); (( x < 0 )) && x=0; k=$(( x / 2 ))
+        out+=$' \e[38;5;240m'"${(l:$k::─:)} ${DIM}${name}"$' \e[38;5;240m'"${(l:$(( x - k ))::─:)}${N}${K}" ;;
+      use) usage_row "$USE[$s]" $W; out+="${REPLY}${N}" ;;
+    esac
   done
-  (( R_NEW )) && { out+=$'\n'"${K}"$'\n'"${G} + New board${N}${K}"; }
   save_map
-  out+=$'\e[J'
-  print -rn -- "$out"
+  print -rn -- "$out"$'\e[J'
 }
 
-if [[ $1 == frame ]]; then load; load2; mt_model; frame ${2:-22} ${3:-40} ${4:-1}; print; exit 0; fi
+if [[ $1 == frame ]]; then load; load2; mt_model; frame ${2:-22} ${3:-40}; print; exit 0; fi
 
 printf '\e[?25l\e[?7l'; trap 'printf "\e[?25h\e[?7h"' EXIT; clear
 SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""
+# the helper that sees the mouse over the title-bar icons and the ↗ of minimized tabs (app/hover, optional): one per server, ends with this script
+HV=${MT_HOVER:-$HOME/Library/Application Support/MultitaskTmux/hover}
+if [[ -x $HV ]]; then
+  a=""; [[ -r $SD/hover.pid ]] && a=$(<$SD/hover.pid); [[ $a == <-> && "$(ps -o command= -p $a 2>/dev/null)" == *"hover watch "* ]] && kill $a
+  "$HV" watch $$ </dev/null >/dev/null 2>&1 &!
+  print $! >| $SD/hover.pid
+fi
 while true; do
   mt_stamp "$SELF"; a=$REPLY; mt_stamp "$R/mt.zsh"
   [[ $a == "$BORN" && $REPLY == "$LIB" ]] || exec "$SELF"   # the board was updated: restart with the new code
   mt_stamp "$SETTINGS"; now=$REPLY; mt_stamp "$R/defaults.json"; now+="/$REPLY"; [[ $now == "$seen" ]] || { load; load2; seen=$now; }
-  mt_model "$TMUX_PANE"
+  mt_model "$TMUX_PANE"; idle_marks
   forced=0; [[ $key == r ]] && forced=1; key=""   # `r` = ws.sh woke the bar (a switch): the board on screen is asked again
   git_refresh $forced
-  phase=1; [[ -r $SD/blink.phase ]] && phase=$(<$SD/blink.phase); [[ $phase == 0 ]] || phase=1   # a half-written file counts as lit
-  frame $OWN_W $OWN_H $phase
+  frame $OWN_W $OWN_H; tell_arrows
   # 2 s while something works or you were here in the last minute, else 5 s; a key (ws.sh sends one) redraws at once
   if (( ANY_WORKING || EPOCHSECONDS - LAST_ACT < ${MT_ACTIVE_WINDOW:-60} )); then wait=2; else wait=5; fi
-  if (( BLINKING )) && [[ -r $SD/blink.phase ]]; then
-    for (( k = 0; k < wait * 2; k++ )); do
-      read -t 0.5 -k 1 -s key && break
-      p2=1; [[ -r $SD/blink.phase ]] && p2=$(<$SD/blink.phase); [[ $p2 == [01] ]] || p2=$phase
-      [[ $p2 == $phase ]] || { phase=$p2; frame $OWN_W $OWN_H $phase; }
-    done
-  else
-    read -t $wait -k 1 -s key
-  fi
+  until=$(( EPOCHREALTIME + wait ))
+  while (( (left = until - EPOCHREALTIME) > 0 )); do
+    face
+    if (( $#MT_ANIM && $#FACE_AT )); then t=$(( FACE_END - EPOCHREALTIME )); (( t < 0.05 )) && t=0.05; (( t < left )) && left=$t; fi
+    read -t $left -k 1 -s key && { [[ $key == h ]] || break; arrows; key=""; }     # h = from the hover helper
+  done
 done

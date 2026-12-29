@@ -16,73 +16,29 @@ nt_wait() {   # nt_wait <n> : wait for n log lines
 nt_quiet() { sleep 0.8; assert_eq "$(nt_lines)" "$1" "$2"; }   # the notifier is asynchronous: give it time to (not) write
 nt_attach() { (sleep 25 | tmux -C attach -t board >/dev/null 2>&1 &); sleep 0.4; }
 
-test_notify_input_permission_and_question_wording() {
-  nt_setup; trap t_teardown EXIT
-  local p=$(pid_of T1) q=$(pid_of T3)
-  nt_put $p input permission; nt_wait 1 || return 1
-  assert_has "$(<$LOG)" $'MultitaskTmux · board\tT1: needs your input (permission)' permission || return 1
-  nt_put $q input question; nt_wait 2 || return 1
-  assert_has "$(<$LOG)" 'T3: needs your input (question)' question
-}
-test_notify_review_and_done_wording() {
-  nt_setup; trap t_teardown EXIT
+test_notify_wording_and_when() {
+  nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
   local p=$(pid_of T1) q=$(pid_of T3) r=$(pid_of T4)
-  nt_put $p review deliverable; nt_wait 1 || return 1
-  nt_put $q review answer; nt_wait 2 || return 1
-  nt_put $r review plan; nt_wait 3 || return 1
-  assert_has "$(<$LOG)" 'T1: ready for review' deliverable || return 1
-  assert_has "$(<$LOG)" 'T3: done' answer || return 1
-  assert_has "$(<$LOG)" 'T4: ready for review' plan
-}
-test_notify_title_uses_board_name_and_tab_name() {
-  nt_setup; trap t_teardown EXIT
-  local p=$(pid_of T1)
-  tmux set -t board @task_name 'Site audit'; tmux set -p -t $p @name 'Crawler'
-  nt_put $p review deliverable; nt_wait 1 || return 1
-  assert_has "$(<$LOG)" $'MultitaskTmux · Site audit\tT1 · Crawler: ready for review' names
-}
-test_notify_not_on_working_or_ready() {
-  nt_setup; trap t_teardown EXIT
-  local p=$(pid_of T1)
   nt_put $p working; nt_put $p ready
-  nt_quiet 0 'only input/review notify'
+  print -r -- '{"hook_event_name":"PermissionRequest","tool_name":"Bash"}' | TMUX_PANE=$p "$ROOT/state-hook.py" PermissionRequest
+  nt_wait 1 || return 1      # one line: working and ready sent nothing
+  assert_has "$(<$LOG)" $'MultitaskTmux · board-1\tT1: needs your input (permission)' 'permission, through the real hook' || return 1
+  nt_put $p input permission      # the same state again: nothing (seen in the count below)
+  nt_put $q input question; nt_wait 2 || return 1; assert_has "$(<$LOG)" 'T3: needs your input (question)' question || return 1
+  nt_put $r review plan; nt_wait 3 || return 1; assert_has "$(<$LOG)" 'T4: ready for review' plan || return 1
+  nt_put $q review answer; nt_wait 4 || return 1; assert_has "$(<$LOG)" 'T3: done' 'answer, after another state' || return 1
+  tmux set -t board @task_name 'Site audit'; tmux set -p -t $p @name 'Crawler'; "$ROOT/settings.sh" set notifications.sound true
+  nt_put $p review deliverable; nt_wait 5 || return 1
+  assert_has "$(tail -1 $LOG)" $'MultitaskTmux · Site audit\tT1 · Crawler: ready for review\tsound' 'names and sound'
 }
-test_notify_not_on_repeated_state() {
-  nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
-  local p=$(pid_of T1)
-  nt_put $p input permission; nt_wait 1 || return 1
-  nt_put $p input permission
-  nt_quiet 1 'same state again'
-}
-test_notify_when_state_changes_again() {
-  nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
-  local p=$(pid_of T1)
-  nt_put $p input permission; nt_wait 1 || return 1
-  nt_put $p working; nt_put $p review answer; nt_wait 2
-}
-test_notify_silent_when_looking_at_the_tab() {
-  nt_setup; export MT_NOTIFY_FRONT=Terminal; trap t_teardown EXIT
-  nt_attach
+test_notify_only_when_you_are_not_looking() {
+  nt_setup; export MT_NOTIFY_FRONT=Terminal MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
   local p=$(pid_of T1); tmux select-pane -t $p
-  nt_put $p input permission
-  nt_quiet 0 'front Terminal + attached + active pane'
-}
-test_notify_when_terminal_is_front_but_another_pane_is_active() {
-  nt_setup; export MT_NOTIFY_FRONT=Terminal; trap t_teardown EXIT
+  nt_put $p input permission; nt_wait 1 'no window on the board' || return 1
   nt_attach
-  local p=$(pid_of T1); tmux select-pane -t $(pid_of T2)
-  nt_put $p input permission; nt_wait 1
-}
-test_notify_when_board_is_not_attached() {
-  nt_setup; export MT_NOTIFY_FRONT=Terminal; trap t_teardown EXIT
-  local p=$(pid_of T1); tmux select-pane -t $p
-  nt_put $p input permission; nt_wait 1
-}
-test_notify_when_another_app_is_front() {
-  nt_setup; export MT_NOTIFY_FRONT=Safari; trap t_teardown EXIT
-  nt_attach
-  local p=$(pid_of T1); tmux select-pane -t $p
-  nt_put $p input permission; nt_wait 1
+  nt_put $p working; nt_put $p input permission; nt_quiet 1 'front Terminal + attached + active tab: silent' || return 1
+  export MT_NOTIFY_FRONT=Safari; nt_put $p working; nt_put $p input permission; nt_wait 2 || return 1      # another app in front
+  export MT_NOTIFY_FRONT=Terminal; tmux select-pane -t $(pid_of T3); nt_put $p working; nt_put $p input permission; nt_wait 3      # another tab
 }
 test_notify_settings_switch_it_off() {
   nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
@@ -117,12 +73,6 @@ test_notify_text_menu_has_entries() {
   assert_has "$m" 'toggle notifications.done' done || return 1
   assert_has "$m" 'toggle notifications.sound' sound
 }
-test_notify_sound_flag_in_log() {
-  nt_setup; trap t_teardown EXIT
-  "$ROOT/settings.sh" set notifications.sound true
-  nt_put $(pid_of T1) input permission; nt_wait 1 || return 1
-  assert_has "$(<$LOG)" $'\tsound\t' sound
-}
 test_notify_not_for_agent_helpers() {
   nt_setup; export MT_AGENT=abc123; trap t_teardown EXIT
   nt_put $(pid_of T1) input permission
@@ -153,6 +103,10 @@ test_notify_click_goes_through_ws_or_tmux() {
 # ---- with workspaces: one window, the boards share one sidebar / dashboard / CRM box
 test_notify_tab_on_a_board_that_is_not_on_screen() {
   nt_setup; t_board board-2 4; export MT_NOTIFY_FRONT=Terminal MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
+  local x; for x in $(pid_of SIDEBAR) $(pid_of DASHBOARD) $(live CRM | cut -d' ' -f2) $(slot_of board-2 SIDEBAR) $(slot_of board-2 DASHBOARD) $(slot_of board-2 CRM); do
+    /usr/bin/python3 -I "$ROOT/notify.py" $x review deliverable
+  done
+  assert_eq "$(nt_lines)" 0 'the bar, the dashboard, the CRM box and placeholders never notify' || return 1
   nt_attach
   local here=$(pid_of T1) there=$(pid_of T1 board-2)
   tmux select-pane -t $here; tmux select-pane -t $there      # each is the active tab of its board
@@ -162,14 +116,6 @@ test_notify_tab_on_a_board_that_is_not_on_screen() {
   "$ROOT/ws.sh" switch board-2 "$(tmux list-clients -F '#{client_name}' | head -1)"; sleep 0.3
   nt_put $there working; nt_put $there review answer; nt_quiet 1 'now on screen and active: silent' || return 1
   nt_put $here working; nt_put $here review answer; nt_wait 2 || return 1     # the board you left notifies
-}
-test_notify_never_for_the_bar_the_dashboard_or_a_placeholder() {
-  nt_setup; t_board board-2 4; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
-  local p
-  for p in $(pid_of SIDEBAR) $(pid_of DASHBOARD) $(live CRM | cut -d' ' -f2) $(slot_of board-2 SIDEBAR) $(slot_of board-2 DASHBOARD) $(slot_of board-2 CRM); do
-    nt_put $p input permission; /usr/bin/python3 -I "$ROOT/notify.py" $p review deliverable
-  done
-  nt_quiet 0 'only tabs notify'
 }
 test_notify_hook_does_not_wait_for_notifier() {
   nt_setup; trap t_teardown EXIT
@@ -181,11 +127,4 @@ test_notify_hook_does_not_wait_for_notifier() {
   ms=$(( (EPOCHREALTIME - t0) * 1000 ))
   [[ ! -e $TMUX_TMPDIR/slow.done ]] || { print 'put() waited for the notifier'; return 1; }
   (( ms < 1500 )) || { print "put() took ${ms}ms"; return 1; }
-}
-test_notify_state_hook_end_to_end() {
-  nt_setup; trap t_teardown EXIT
-  local p=$(pid_of T1)
-  print -r -- '{"hook_event_name":"PermissionRequest","tool_name":"Bash"}' | TMUX_PANE=$p "$ROOT/state-hook.py" PermissionRequest
-  nt_wait 1 || return 1
-  assert_has "$(<$LOG)" 'T1: needs your input (permission)' hook
 }

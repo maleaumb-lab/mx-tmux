@@ -14,8 +14,11 @@ t_env() {
   mkdir -m 700 $TMUX_TMPDIR/tmux-$UID
   export TMUX=$TMUX_TMPDIR/tmux-$UID/default
   export MT_STATE=$TMUX_TMPDIR/state MT_SETTINGS=$TMUX_TMPDIR/settings.json
-  mkdir -p $MT_STATE
   export MT_GEMINI_BIN=/nonexistent MT_PPLX_BIN=/nonexistent MT_MISTRAL_BIN=/nonexistent MT_GROK_BIN=/nonexistent MT_OLLAMA_BIN=/nonexistent MT_OPEN=/usr/bin/true; unset TYPESAFE_API_KEY; export MT_JEV_KEYCHAIN=mt-test-none MT_JEV_URL=http://127.0.0.1:9; unset MT_OLLAMA_URL OLLAMA_MODELS   # never the real apps, accounts or browser
+  export MT_HOVER=${MT_HOVER:-$TMUX_TMPDIR/none}       # no helper that watches the real mouse
+  export MT_FACES=${MT_FACES:-$TMUX_TMPDIR/none}       # the mascot keeps still, except in the test that plays it
+  export MT_CLAUDE_SESSIONS=$TMUX_TMPDIR/sessions      # never the real Claude Code sessions
+  mkdir -p $MT_STATE $MT_CLAUDE_SESSIONS
   export MT_NOTIFY_LOG=${MT_NOTIFY_LOG:-$TMUX_TMPDIR/notify.log}   # tests never send a real Mac notification (a test may name its own log)
 }
 t_board() {  # t_board [session] [n] : build a board in the background on the isolated server
@@ -52,7 +55,23 @@ t_teardown() {
   rm -rf "$TMUX_TMPDIR"
 }
 pid_of() { tmux list-panes -t ${2:-board} -F '#{@label} #{pane_id}' | awk -v l=$1 '$1==l{print $2}'; }
+rowof() {  # rowof "<kind>|<board>[|<pane>]" [board]: its row (y) in the live bar
+  ( source "$ROOT/mt.zsh"; mt_model; mt_rows $(tmux display -p -t $(live SIDEBAR | cut -d' ' -f2) '#{pane_height}'); print $(( ${ROWS[(Ie)$1]} - 1 )) )
+}
+till() {  # till <seconds> '<condition>' : goes on as soon as the condition holds (instead of a fixed sleep)
+  local n=$(( $1 * 20 )); while ! eval "$2"; do (( n-- > 0 )) || return 1; sleep 0.05; done
+}
+dash() {  # dash [-e] <text> : the dashboard's screen, redrawn, as soon as it shows <text> (after 6 s: as it is); -e = with colour codes
+  local e=""; [[ $1 == -e ]] && { e=-e; shift; }
+  local d=$(live DASHBOARD | cut -d' ' -f2) c i
+  for i in {0..119}; do
+    (( i % 20 )) || tmux send-keys -t $d r
+    c=$(tmux capture-pane -p $e -t $d); [[ $c == *"$1"* ]] && break; sleep 0.05
+  done
+  print -r -- "$c"
+}
 assert_eq() { [[ "$1" == "$2" ]] || { print -r -- "    expected [$2] got [$1] :: $3"; return 1; }; }
 assert_has() { [[ "$1" == *"$2"* ]] || { print -r -- "    [$2] not found :: $3"; return 1; }; }
 assert_not_has() { [[ "$1" != *"$2"* ]] || { print -r -- "    [$2] unexpectedly found :: $3"; return 1; }; }
 close2() { BOARD=${BOARD:-board} "$ROOT/tabs.sh" close "$1" >/dev/null 2>&1; BOARD=${BOARD:-board} "$ROOT/tabs.sh" close "$1"; }   # ✕ needs two clicks
+CM=$(source "$ROOT/mt.zsh" 2>/dev/null; print -r -- "$MT_LOOK[claude.mark]"); CM=${(mr:3:)CM}      # Claude's mark in a title or a row

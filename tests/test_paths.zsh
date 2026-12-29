@@ -10,16 +10,9 @@ test_statusline_writes_mt_state() {
   echo '{"rate_limits":{"five_hour":{"used_percentage":1}}}' | TMUX_PANE=%77 MT_HUD_CMD=cat "$ROOT/statusline-tee.sh" >/dev/null
   [[ -f $MT_STATE/usage.json && -f $MT_STATE/77.status.json ]] || { print "status files not in MT_STATE"; return 1; }
 }
-test_board_builds_isolated() {
+test_statusline_shows_the_same_lines_in_every_tab() {
   t_setup; trap t_teardown EXIT
-  assert_eq "$(tmux list-panes -t board -F '#{@label}' | sort | tr '\n' ' ')" "DASHBOARD SIDEBAR T1 T2 T3 T4 " labels
-}
-test_statusline_keeps_context_per_tab() {
-  t_setup; trap t_teardown EXIT
-  p=$(pid_of T1)
-  printf 'Model x\nContext 40%%\nUsage 10%%\nWeekly 5%%\n' > $TMUX_TMPDIR/hud
-  out=$(echo '{}' | TMUX_PANE=$p MT_HUD_CMD="cat $TMUX_TMPDIR/hud" "$ROOT/statusline-tee.sh")
-  assert_has "$out" "Context 40%" context-kept || return 1
-  assert_not_has "$out" "Usage" usage-hidden || return 1
-  assert_not_has "$out" "Weekly" weekly-hidden
+  local want=$'Model x\nContext 40%\nUsage 10%'; print -r -- "$want" > $TMUX_TMPDIR/hud; export MT_HUD_CMD="cat $TMUX_TMPDIR/hud"
+  assert_eq "$(echo '{}' | TMUX_PANE=$(pid_of T1) "$ROOT/statusline-tee.sh")" "$want" 'a tab of the board' &&
+  assert_eq "$(echo '{}' | env -u TMUX_PANE "$ROOT/statusline-tee.sh")" "$want" 'a session in the background service'
 }

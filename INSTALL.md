@@ -8,7 +8,7 @@ brew install tmux jq
 git clone https://github.com/maleaumb-lab/mx-tmux ~/Developer/MultitaskTmux
 cd ~/Developer/MultitaskTmux && ./build-app.sh
 ```
-`build-app.sh` builds `~/Applications/MultitaskTmux.app` (Desktop alias and Dock icon), links `~/.config/tmux-board` to the clone, and puts `board` and `crmdash` in `/opt/homebrew/bin`. Safe to run again. The scripts expect that `~/.config/tmux-board` link, so do not skip this step or move the clone afterwards.
+`build-app.sh` builds `~/Applications/MultitaskTmux.app` (Desktop alias and Dock icon), links `~/.config/tmux-board` to the clone, and puts `board` and `crmdash` in `/opt/homebrew/bin`. It also copies three small fonts to `~/Library/Fonts`: the logos of the AIs, and Claude's face in its different moods (without them: plain marks). Safe to run again. The scripts expect that `~/.config/tmux-board` link, so do not skip this step or move the clone afterwards.
 
 ## 2. Tell Claude Code about the board (state badges: needs input, review, working)
 Merge this into `~/.claude/settings.json` (keep what is already there; each event gets one more hook, do not replace existing ones):
@@ -52,6 +52,6 @@ Colours, alerts, layout, default tab type (Claude / Codex / shell): click **⚙ 
 ## 5. Check it works
 ```sh
 cd ~/Developer/MultitaskTmux && tests/run.sh test_panels     # panels, 8 tests, no board needed
-tests/run.sh                                                  # everything, uses its own isolated tmux server (about 10 min)
+tests/run.sh                                                  # everything, uses its own isolated tmux server (2 to 3 min)
 ```
 Run only one test suite at a time. The tests never touch a running board.

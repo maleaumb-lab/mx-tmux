@@ -1,6 +1,9 @@
 #!/bin/zsh
 # tabs.sh add <pane>    + : add a terminal in the clicked pane's side column, in the cell next to the centre row
 # tabs.sh close <pane>  ✕ : close a terminal (asks first if something runs in it)
+# tabs.sh minimize <pane>  − : the tab leaves the grid (like ✕) but keeps running in the hidden session mt-min;
+#                       the boards bar lists it under its board
+# tabs.sh restore <pane>   back into its board (a new cell, like +); no-op for a tab that is not minimized
 # tabs.sh after         relabel + re-lock (after any add/close)
 # Grid rules: the middle column is always T2 | DASHBOARD | T4 (never added to); closing T2 or T4 pulls a
 # side cell into that slot so the dashboard never moves (no spare side cell: the cell closes and the dashboard grows into it).
@@ -25,6 +28,11 @@ after() { [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]] && "$D/layou
 add() {
   [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]] && { "$D/layout.sh" banner-add $1 $S; return; }
   (( $(count) >= 8 )) && { tmux display-message "Max 8 terminals"; return; }
+  local new; new=$(cell $1) || return 1
+  tmux set -p -t $new @label T; after; tmux select-pane -t $new
+  "$D/llm.sh" start "$new" || true
+}
+cell() {  # cell <pane> : split a new grid cell (a plain shell) on the side of that pane; prints its id
   local side=$(colof $1) nl nr
   nl=$(panes_in left | wc -l); nr=$(panes_in right | wc -l)
   if [[ $side == mid ]]; then (( nl <= nr )) && side=left || side=right; fi
@@ -40,9 +48,7 @@ add() {
     if (( t <= 2 )); then new=$(tmux split-window -v -d -t $id -l 50% -c "$dir" -P -F '#{pane_id}')
     else new=$(tmux split-window -v -b -d -t $id -l 50% -c "$dir" -P -F '#{pane_id}'); fi
   fi
-  [[ -n $new ]] || return 1
-  tmux set -p -t $new @label T; after; tmux select-pane -t $new
-  "$D/llm.sh" start "$new" || true
+  [[ -n $new ]] && print -r -- $new
 }
 
 close() {
@@ -58,20 +64,79 @@ close() {
   fi
 }
 
-kill_tab() {  # remove a tab (never the dashboard); a middle-column tab hands its slot to a side cell so the dashboard keeps its place
+kill_tab() { remove_tab $1 kill; }
+remove_tab() {  # remove_tab <pane> kill|park : a tab leaves the grid (never the dashboard); a middle-column tab hands its slot to a side cell so the dashboard keeps its place
   [[ $(tmux display -p -t $1 '#{@label}#{@slot}') == (DASHBOARD*|SIDEBAR*|*(DASHBOARD|SIDEBAR|CRM)) ]] && return   # never the dashboard, the boards bar or a placeholder
-  if [[ $(tmux show -v -t $S @layout 2>/dev/null) != banner && $(colof $1) == mid ]]; then
+  if [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]]; then
+    [[ $2 == park ]] && min_home
+    "$D/layout.sh" banner-out $1 $S $2 && return      # in one redraw
+    out $1 $2
+  elif [[ $(colof $1) == mid ]]; then
     local nl=$(panes_in left | wc -l) nr=$(panes_in right | wc -l) side rows src
-    if (( nl < 2 && nr < 2 )); then tmux kill-pane -t $1; after; return; fi   # no side cell to hand over: the dashboard just grows into the freed row
+    if (( nl < 2 && nr < 2 )); then out $1 $2; after; return; fi   # no side cell to hand over: the dashboard just grows into the freed row
     (( nl >= nr )) && side=left || side=right
     rows=("${(@f)$(panes_in $side)}")
     src=${rows[2]##* }              # the centre-row cell of that column
     tmux set -t $S @lock_busy 1
     tmux swap-pane -d -s $src -t $1   # the side session takes the middle slot
-    tmux kill-pane -t $1
+    out $1 $2
     tmux set -t $S @lock_busy 0
-  else tmux kill-pane -t $1; fi
+  else out $1 $2; fi
   after
+}
+min_home() { tmux has-session -t "=$MT_MIN" 2>/dev/null || tmux new-session -d -s $MT_MIN -x $(tmux display -p -t $S '#{window_width}') -y $(tmux display -p -t $S '#{window_height}') "exec sleep 2147483647"; }
+out() {  # out <pane> kill|park
+  if [[ $2 == park ]]; then
+    min_home
+    tmux set -p -t $1 @min_board $S
+    tmux break-pane -d -s $1 -t "=$MT_MIN:"
+  else tmux kill-pane -t $1; fi
+}
+
+minimize() {  # − : same rules as ✕ (the minimum grid stays), but the tab keeps running in mt-min
+  local lab=$(tmux display -p -t $1 '#{@label}')
+  [[ $lab == (DASHBOARD|SIDEBAR|NOTE|float) || -n $(tmux display -p -t $1 '#{@slot}#{@view_of}') ]] && return
+  [[ -n $(tmux display -p -t $1 '#{@viewing}') ]] && { tmux display-message "Put the pop-up back first (⇱)"; return; }
+  [[ $(tmux display -p -t $1 '#{@closable}') == 1 ]] || { [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]] && tmux display-message "The last terminal stays on the board" || tmux display-message "This terminal is part of the minimum grid"; return; }
+  tmux set -p -t $1 @min_label $lab
+  remove_tab $1 park
+  "$D/ws.sh" wake >/dev/null 2>&1 || true
+}
+
+to_last() {  # to_last <pane> : the tab becomes the last one of its board (highest T number), the others keep their order
+  local -a ids=($(tmux list-panes -t "=$S:" -f '#{&&:#{==:#{pane_floating_flag},0},#{&&:#{==:#{@slot},},#{==:#{@shared},}}}' -F '#{@label} #{pane_id}' | sed -n 's/^T\([0-9]\)/\1/p' | sort -n | cut -d' ' -f2))
+  local i=${ids[(Ie)$1]}; (( i && i < $#ids )) || return 0
+  tmux set -t $S @lock_busy 1
+  while (( ++i <= $#ids )); do tmux swap-pane -d -s $1 -t $ids[i]; done
+  tmux set -t $S @lock_busy 0
+  after
+}
+restore() {  # restore <pane> : a minimized tab goes back into its board (a new cell, as + would add) as the last tab; the board comes on screen
+  local b=$(tmux display -p -t $1 '#{@min_board}' 2>/dev/null) c=$2 a before new
+  [[ -n $b ]] || return 0
+  tmux has-session -t "=$b" 2>/dev/null || { tmux display-message "Its board is gone"; return 1; }
+  S=$b; X0=$(mt_x0 $S); W=$(tmux display -p -t $S '#{window_width}')
+  (( $(count) >= 8 )) && { tmux display-message "Max 8 terminals: close or minimize one first"; return 1; }
+  a=$(tmux list-panes -t "=$S:" -f '#{==:#{pane_floating_flag},0}' -F '#{pane_active} #{@label} #{pane_id}' | awk '$2 ~ /^T[0-9]+$/ {if ($1 == 1) {print $3; f=1; exit} if (!x) x=$3} END{if (!f && x) print x}')
+  [[ -n $a ]] || return 1
+  if [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]] && "$D/layout.sh" banner-in $1 $S; then      # in one redraw
+    if [[ $(tmux list-panes -a -f '#{==:#{@shared},SIDEBAR}' -F '#{session_name}') == $S && $(tmux display -p ${c:+-c} ${c:+"$c"} '#{client_session}' 2>/dev/null) == $S ]]
+    then "$D/ws.sh" wake; else "$D/ws.sh" switch $S "$c"; fi >/dev/null 2>&1
+    return 0
+  fi
+  if [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]]; then
+    before=$(tmux list-panes -t "=$S:" -F '#{pane_id}')
+    MT_NO_START=1 "$D/layout.sh" banner-add $a $S >/dev/null 2>&1
+    new=$(tmux list-panes -t "=$S:" -F '#{pane_id}' | grep -vxF -- "$before" | head -1)
+  else new=$(cell $a); fi
+  [[ -n $new ]] || { tmux display-message "No room to restore the tab"; return 1; }
+  tmux set -t $S @lock_busy 1
+  tmux swap-pane -d -s $1 -t $new; tmux kill-pane -t $new
+  tmux set -p -u -t $1 @min_board; tmux set -p -u -t $1 @min_label
+  tmux set -t $S @lock_busy 0
+  after; to_last $1
+  "$D/ws.sh" switch $S "$c" >/dev/null 2>&1 || true
+  tmux select-pane -t $1
 }
 
 fullwin() {  # open a new Terminal window, full screen width, running $1
@@ -83,7 +148,7 @@ fullwin() {  # open a new Terminal window, full screen width, running $1
 }
 
 view() {  # ◉ toggle: pop the real session out as a big floating pane over the board (Claude redraws at that size), or put it back
-  local p=$1 of ph lab dir W H
+  local p=$1 of ph lab dir W H cl=$(tmux display -p -t $1 '#{@closable}')
   of=$(tmux show -p -v -t $p @view_of 2>/dev/null); ph=$(tmux show -p -v -t $p @viewing 2>/dev/null)
   [[ -n $of ]] && { unview $of $p; return; }          # clicked on the placeholder
   [[ -n $ph ]] && { unview $p $ph; return; }          # clicked on the pop-up
@@ -91,21 +156,18 @@ view() {  # ◉ toggle: pop the real session out as a big floating pane over the
   [[ $lab == DASHBOARD || $lab == SIDEBAR || -n $(tmux display -p -t $p '#{@slot}') ]] && return
   [[ $(tmux display -p -t $p '#{pane_floating_flag}') == 1 ]] && { tmux display-message "Floating panes are already pop-ups"; return; }
   dir=$(tmux display -p -t $p '#{pane_current_path}')
-  tmux set -t $S @lock_busy 1
-  ph=$(tmux new-pane -d -t $p -c "$dir" -P -F '#{pane_id}' "printf '\\n  ◉ $lab is open in the pop-up over the board.\\n  Click ◉ (here or on the pop-up) or press Ctrl-b v to bring it back.\\n\\n'; exec zsh -l")
-  tmux set -p -t $ph @label $lab; tmux set -p -t $ph @view_of $p; tmux set -p -t $p @viewing $ph
-  tmux swap-pane -d -s $p -t $ph                       # the session floats, the placeholder holds its cell
-  read W H <<< "$(tmux display -p -t $p '#{window_width} #{window_height}')"
-  tmux resize-pane -t $p -x $(( W * 92 / 100 )) -y $(( H * 88 / 100 ))
-  tmux select-pane -t $p
-  tmux set -t $S @lock_busy 0; "$D/lock.sh" save
+  read W H <<< "$(tmux display -p -t $p '#{window_width} #{window_height}')"; mt_lock_cmds $S $p
+  # one call = one redraw. The new pane is the active one until the end: "=$S:" is it, and P's second format (the active pane) names it
+  tmux set -t $S @lock_busy 1 ';' new-pane -t $p -c "$dir" "printf '\\n  ◉ $lab is open in the pop-up over the board.\\n  Click ◉ (here or on the pop-up) or press Ctrl-b v to bring it back.\\n\\n'; exec zsh -l" ';' \
+    set -p -t "=$S:" @label $lab ';' set -p -t "=$S:" @view_of $p ';' set -p -t "=$S:" @closable "$cl" ';' set -p -F -t $p @viewing '#{P:,#{pane_id}}' ';' set -p -t $p @closable 0 ';' \
+    swap-pane -d -s $p -t "=$S:" ';' resize-pane -t $p -x $(( W * 92 / 100 )) -y $(( H * 88 / 100 )) ';' select-pane -t $p ';' "${LOCKQ[@]}"      # the session floats, the placeholder holds its cell
 }
 unview() {  # unview <session pane> <placeholder>
-  tmux set -t $S @lock_busy 1
   if tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$1" && [[ $(tmux display -p -t $1 '#{pane_floating_flag}') == 1 ]]; then
-    tmux swap-pane -d -s $1 -t $2; tmux kill-pane -t $2; tmux set -p -u -t $1 @viewing; tmux select-pane -t $1
-  else tmux set -p -u -t $2 @view_of; fi
-  tmux set -t $S @lock_busy 0; after
+    local lab cl; IFS='|' read -r lab cl <<< "$(tmux display -p -t $2 '#{@label}|#{@closable}')"; mt_lock_cmds $S $1      # the label of its place now
+    tmux set -t $S @lock_busy 1 ';' swap-pane -d -s $1 -t $2 ';' kill-pane -t $2 ';' set -p -u -t $1 @viewing ';' set -p -t $1 @label "$lab" ';' \
+      set -p -t $1 @closable "${cl:-0}" ';' select-pane -t $1 ';' "${LOCKQ[@]}"
+  else tmux set -p -u -t $2 @view_of; after; fi
 }
 
 detach() {  # detach <pane> [client] : the tab becomes T1 of a brand-new board; it shows in the boards bar and the window switches to it
@@ -137,13 +199,14 @@ drop() {  # drop <source pane> <x> <y> : drag-and-drop a tab onto another tab (t
   [[ -z $dst || $dst == $src ]] && return
   [[ $(tmux display -p -t $src '#{@label}') == DASHBOARD || $(tmux display -p -t $dst '#{@label}') == DASHBOARD ]] && { tmux display-message "The dashboard stays where it is"; return; }
   [[ $(tmux display -p -t $src '#{@label}#{@slot}')$(tmux display -p -t $dst '#{@label}#{@slot}') == *(SIDEBAR|CRM)* ]] && return   # the boards bar and placeholders are no drag source or target
-  tmux swap-pane -s $src -t $dst; tmux select-pane -t $src
-  after
+  if [[ $(tmux display -p -t $src '#{pane_floating_flag}#{@label}') == 0T<-> ]]; then mt_swap $src $dst $S
+  else tmux swap-pane -s $src -t $dst; tmux select-pane -t $src; after; fi
 }
 arm() {  # arm <pane> <action> : first click shows "✕ Close?" / "⇱ New board?" for 3 s; returns 1 when already armed (= confirmed)
   [[ $(tmux show -p -v -t $1 @armed 2>/dev/null) == $2 ]] && { tmux set -p -u -t $1 @armed; return 1; }
   tmux set -p -t $1 @armed $2
-  ( sleep 3; [[ $(tmux show -p -v -t $1 @armed 2>/dev/null) == $2 ]] && tmux set -p -u -t $1 @armed ) </dev/null >/dev/null 2>&1 &!
+  ( sleep ${MT_ARM_SECS:-3}; [[ $(tmux show -p -v -t $1 @armed 2>/dev/null) == $2 ]] && tmux set -p -u -t $1 @armed ) </dev/null >/dev/null 2>&1 &!
   return 0
 }
-case $1 in title-at) pane_at $2 $3 title ;; drop) drop $2 $3 $4 ;; add) add $2 ;; close) close $2 ;; kill) kill_tab $2 ;; view) view $2 ;; detach) detach $2 "$3" ;; after) after ;; esac
+[[ $1 == title-at ]] || mt_strips_off
+case $1 in title-at) pane_at $2 $3 title ;; drop) drop $2 $3 $4 ;; add) add $2 ;; close) close $2 ;; kill) kill_tab $2 ;; view) view $2 ;; minimize) minimize $2 ;; restore) restore $2 "$3" ;; detach) detach $2 "$3" ;; after) after ;; esac

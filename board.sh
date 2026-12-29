@@ -20,6 +20,7 @@ if [[ -z $BOARD ]]; then
   fi
   [[ -n $S ]] || S=$(tmux list-panes -a -f '#{==:#{@shared},SIDEBAR}' -F '#{session_name}' 2>/dev/null | grep '^board' | head -1)
 fi
+[[ $BOARD == board-1 ]] && BOARD=board      # the bar's name of the first board, its session is `board`
 S=${S:-${BOARD:-board}}; export BOARD=$S
 
 pid_of() { tmux list-panes -t $S -f '#{==:#{pane_floating_flag},0}' -F '#{@label} #{pane_id}' | awk -v l="$1" '$1==l{print $2}'; }
@@ -46,7 +47,7 @@ if ! tmux has-session -t "=$S" 2>/dev/null; then
   NEW=1
   FIRST=""; [[ -z $(tmux ls -F '#{session_name}' 2>/dev/null | grep '^board') ]] && FIRST=first
   CRMBOX=$(tmux list-panes -a -f '#{==:#{@shared},CRM}' -F '#{pane_id}' 2>/dev/null | head -1)
-  SBW=$("$D/settings.sh" get sidebar.width); [[ $SBW == <16-40> ]] || SBW=22
+  SBW=$("$D/settings.sh" get sidebar.width); [[ $SBW == <16-40> ]] || SBW=30
   ph() { print -r -- "${(q)D}/ws.sh placeholder $1"; }
   tmux new-session -d -s $S -c "$DIR" -x "${BOARD_W:-$(tput cols)}" -y "${BOARD_H:-$(tput lines)}"
   L=$(tmux display -p -t "=$S:" '#{pane_id}')

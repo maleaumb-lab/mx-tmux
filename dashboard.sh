@@ -22,16 +22,30 @@ usage_block() {
   (( ${l7%.*} >= 0 )) && out+=" Claude week $(hbar $l7) ${(l:3:)${l7%.*}}% ${G}(resets in $(left $r7))${N}\n"
   print -rn -- "$out"
 }
+usage_bar() {  # state/usage.bar: usage and machine, for the bottom of the boards bar (sidebar.sh starts no process for them)
+  local out="" l5 r5 l7 r7 a b c d
+  [[ -f $SD/usage.json ]] && read -r l5 r5 l7 r7 <<< "$(jq -r '[.rate_limits.five_hour.used_percentage // -1, .rate_limits.five_hour.resets_at // 0, .rate_limits.seven_day.used_percentage // -1, .rate_limits.seven_day.resets_at // 0] | map(floor) | @tsv' "$SD/usage.json" 2>/dev/null)"
+  [[ $l5 == <-> ]] && out+="lim|Claude 5h|$l5|$r5"$'\n'
+  [[ $l7 == <-> ]] && out+="lim|Claude week|$l7|$r7"$'\n'
+  if (( $#codex_status )); then
+    read -r a b c d <<< "$(codex_limits)"
+    out+="lim|Codex 5h|$a|$b"$'\n'"lim|Codex week|$c|$d"$'\n'
+  fi
+  [[ -n $MACH ]] && out+=$MKV
+  [[ $out == "$lastuse" ]] || { print -rn -- "$out" >| "$SD/usage.bar.tmp" && mv -f "$SD/usage.bar.tmp" "$SD/usage.bar" && lastuse=$out; } 2>/dev/null
+}
+codex_limits() {   # "<5h percent> <reset> <week percent> <reset>", -1 0 when unknown: the newest Codex status file that has each limit
+  local file
+  for file in "$codex_status[@]"; do [[ -f $file ]] && cat "$file"; done | jq -sr '
+    def latest($key):
+      [.[].rate_limits[$key] | select(.resets_at > now)] | max_by(.timestamp) |
+      if . == null or .used_percentage == null then [-1, 0] else [(.used_percentage | floor), (.resets_at | floor)] end;
+    (latest("five_hour") + latest("seven_day")) | @tsv'
+}
 codex_usage() {   # the same two gauges as Claude, from the newest Codex status file that has each limit
   (( $#codex_status )) || return 0
-  local file p5 r5 p7 r7 out=""
-  read -r p5 r5 p7 r7 <<< "$(
-    for file in "$codex_status[@]"; do [[ -f $file ]] && cat "$file"; done | jq -sr '
-      def latest($key):
-        [.[].rate_limits[$key] | select(.resets_at > now)] | max_by(.timestamp) |
-        if . == null or .used_percentage == null then [-1, 0] else [(.used_percentage | floor), (.resets_at | floor)] end;
-      (latest("five_hour") + latest("seven_day")) | @tsv'
-  )"
+  local p5 r5 p7 r7 out=""
+  read -r p5 r5 p7 r7 <<< "$(codex_limits)"
   if [[ $p5 == <-> ]]; then out+=" Codex 5h    $(hbar $p5) ${(l:3:)p5}% ${G}(resets in $(left $r5))${N}\n"; else out+=" Codex 5h    ${G}n/a${N}\n"; fi
   if [[ $p7 == <-> ]]; then out+=" Codex week  $(hbar $p7) ${(l:3:)p7}% ${G}(resets in $(left $r7))${N}\n"; else out+=" Codex week  ${G}n/a${N}\n"; fi
   print -rn -- "$out"
@@ -40,7 +54,7 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
              # wraps at " · " so no label is cut by the frame, and is cut to the rows left so the frame is never lost for it
   local w=$1 room=${2:-99} line it head grp n=0 plain; local -a items out
   local -a groups=(
-    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / another AI|✎ rename|+ new tab|⇱ own board|✕ close|⇱ ✕ click twice"
+    "Click in a tab's title bar:|▷ start Claude / ChatGPT / another AI|✎ rename|+ new tab|− minimize (back: click it in the boards bar)|⇱ pop out|✕ close (click twice)"
     "Press Ctrl-b, then:|z zoom|d leave (boards stay)|1-9 board n|C panels box|G settings|L model look"
     "Type in a shell:|board add|board rm|board (come back)"
   )
@@ -63,12 +77,12 @@ typeset -A PC TN   # per model: its colour, its tabs on every board
 colours() {  # one settings read for every colour, and only again when the settings change
   local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.input colours.review colours.working colours.highlight actions.enabled llm_look.enabled)}")
   ACT_ON=$v[5]   # the "✓ allow" / "▶ run" buttons (act.py)
-  IN=$'\e[48;'"$(mt_sgr "$v[1]" '5;160');38;5;231;1m"; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
+  IN=$'\e[1;38;5;231m'; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
   GRN=$'\e[38;'"$(mt_sgr "$v[3]" '5;41')m"; HL=$(mt_sgr "$v[4]" '5;220')
   PC=()   # model look: the provider word of a row in its product's colour
   local m; [[ $v[6] == true ]] && for m in $MT_LLMS; do PC[$m]=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[$m.acc]" '5;255')m"; done; true
 }
-OKB=$'\e[48;5;28;38;5;231;1m'; ACT_ON=true; NBTN=$'\e[48;5;238;38;5;231;1m'; lastmap=$'\x00'
+OKB=$'\e[48;5;28;38;5;231;1m'; ACT_ON=true; lastuse=$'\x00'; NBTN=$'\e[48;5;238;38;5;231;1m'; lastmap=$'\x00'
 # machine: CPU = share of all cores in use (ps, about 25 ms), GPU = Apple GPU "Device Utilization %" (ioreg, no sudo).
 # Read every 3rd tick at most; MACH = "CPU 20% · GPU 11% · Load 2.7 · Batt 24%"
 NCPU=$(/usr/sbin/sysctl -n hw.ncpu 2>/dev/null); [[ $NCPU == <-> ]] || NCPU=1; MACH=""; mtick=0
@@ -78,6 +92,7 @@ machine() {
   cpu=$(ps -A -o %cpu= 2>/dev/null | awk -v n=$NCPU '{s+=$1} END {v=s/n; if (v>100) v=100; printf "%.0f", v}')
   gpu=$(/usr/sbin/ioreg -r -d 1 -c IOAccelerator 2>/dev/null | grep -o '"Device Utilization %"=[0-9]*' | head -1); gpu=${gpu##*=}
   load=$(/usr/sbin/sysctl -n vm.loadavg | awk '{print $2}'); batt=$(pmset -g batt | grep -o '[0-9]*%' | head -1)
+  MKV="kv|CPU|${cpu:-?}%${gpu:+|GPU|${gpu}%}"$'\n'"kv|Load|${load}|Batt|${batt}"$'\n'      # for the boards bar
   MACH="CPU ${cpu:-?}%${gpu:+ · GPU ${gpu}%} · Load ${load} · Batt ${batt}"
 }
 totals() {   # tabs per model (Claude and ChatGPT always, the others when there are any), tabs at work
@@ -91,12 +106,15 @@ while true; do
   [[ $a == "$BORN" && $REPLY == "$LIB" ]] || exec "$SELF"   # the board was updated: restart with the new code
   mt_stamp "$SETTINGS"; now=$REPLY; mt_stamp "$R/defaults.json"; now+="/$REPLY"; [[ $now == "$seen" ]] || { colours; seen=$now; }
   # the board this pane is on right now
-  IFS=$sep read -r S layout tn wl <<< "$(tmux display -p -t "$TMUX_PANE" "#{session_name}$sep#{@layout}$sep#{@task_name}$sep#{window_layout}" 2>/dev/null)"
+  IFS=$sep read -r S layout tn shown wl <<< "$(tmux display -p -t "$TMUX_PANE" "#{session_name}$sep#{@layout}$sep#{@task_name}$sep#{window_active}$sep#{window_layout}" 2>/dev/null)"
   [[ -n $S ]] || { sleep 2; continue; }
+  # hidden (settings.sh height 0): this pane sits in a window of its own; it keeps feeding the bar, the labels and the alerts, and draws nothing
+  [[ $shown == 1 ]] || wl=$(tmux display -p -t "=$S:" '#{window_layout}' 2>/dev/null)
   [[ -n $MT_TICK_LOG ]] && print -r -- "tick $EPOCHSECONDS $S" >> "$MT_TICK_LOG"   # tests only
-  rows=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; TN=(); tw=0
-  while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow; do
+  rows=""; extra=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; TN=(); tw=0; titles=""
+  while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow ttl; do
     if [[ $ses == board* ]]; then
+      titles+="$id${ttl#* }"$'\n'
       [[ $pst == working ]] && anyw=1
       if [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]]; then   # totals over every board: Claude tabs, ChatGPT tabs, tabs at work
         t=$llm; [[ $t == $~MT_ANY ]] || case $cmd in claude|[0-9]*.[0-9]*) t=claude ;; codex) t=codex ;; gemini|agy) t=gemini ;; grok) t=grok ;; *) t="" ;; esac
@@ -165,47 +183,56 @@ while true; do
       elif [[ -n $provider ]]; then line="${G}○ starting${N}"
       else line="${G}○ ${cmd}${N}"; fi
     fi
-    [[ -n $ving ]] && line="${line} ${Y}◉${N}"
+    [[ -n $ving ]] && line="${line} ${Y}⇱${N}"
     if [[ -n $provider ]]; then
       rows+=" $mark ${B}${lab}${N} ${pcol}${provider}${N} ${line} ${G}${local_context:+$local_context }${dir:t}${N}\n"
     else
       rows+=" $mark ${B}${lab}${N} ${line} ${G}${dir:t}${N}\n"
     fi
-    [[ -n $under ]] && rows+="      ${under}\n"   # its own row: the tab's line, with its button
+    if [[ -n $under ]]; then      # its own row: the tab's line, with its button
+      rows+="      ${under}\n"
+      [[ $under == *(✓ allow|▶ run)* ]] && extra+=" ${under}\n"
+    fi
     under=""
     if [[ $nflag == 1 && -r $SD/${id#%}.note ]]; then   # this tab has a hand-over note: one show / hide button for its card (note.sh toggle)
-      [[ $nshow == 1 ]] && rows+="      ${B}${lab}${N} ${NBTN} 📝 Note: shown ${N}\n" || rows+="      ${B}${lab}${N} ${NBTN} 📝 Note: hidden ${N}\n"
+      [[ $nshow == 1 ]] && under=shown || under=hidden
+      rows+="      ${B}${lab}${N} ${NBTN} 📝 Note: $under ${N}\n"; extra+=" ${B}${lab}${N} ${NBTN} 📝 Note: $under ${N}\n"; under=""
       dmap+="$lab|$id|NOTE"$'\n'
     fi
-  done < <(tmux list-panes -a -F '#{@label}|#{pane_id}|#{pane_current_command}|#{pane_current_path}|#{pane_active}|#{@ack}|#{@view_of}|#{@viewing}|#{@llm}|#{session_name}|#{window_active}|#{@state}|#{session_activity}|#{@slot}|#{@shared}|#{pane_floating_flag}|#{pane_tty}|#{@note_flag}|#{@note_show}' 2>/dev/null | sort -V)
+  done < <(tmux list-panes -a -F '#{@label}|#{pane_id}|#{pane_current_command}|#{pane_current_path}|#{pane_active}|#{@ack}|#{@view_of}|#{@viewing}|#{@llm}|#{session_name}|#{window_active}|#{@state}|#{session_activity}|#{@slot}|#{@shared}|#{pane_floating_flag}|#{pane_tty}|#{@note_flag}|#{@note_show}|#{pane_title}' 2>/dev/null | sort -V)
+  # a tab that shows a session of Claude Code's background service takes over its state (mt_bg.py): looked at when a title or a session record changed
+  for f in ${MT_CLAUDE_SESSIONS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions}/*.json(N); do mt_stamp "$f"; titles+="$REPLY "; done
+  [[ $titles == "$lasttitles" ]] || { lasttitles=$titles; /usr/bin/python3 -I "$R/mt_bg.py" sync </dev/null >/dev/null 2>&1; }
   # helpers handed to the other model (agent.py): one row each while they run, and for 10 min after.
   # Python only starts when state/agents/ holds something that changed in the last 2 h.
   recent=($SD/agents/*(Nmh-2) $SD/agents/*/*(Nmh-2))
   (( $#recent )) && [[ -n $MT_TICK_LOG ]] && print -r -- "agents" >> "$MT_TICK_LOG"
-  (( $#recent )) && rows+=$(/usr/bin/python3 -I "$R/agent.py" rows "$SOCK" 2>/dev/null | sed 's/$/\\n/' | tr -d '\n')
+  helpers=""; (( $#recent )) && helpers=$(/usr/bin/python3 -I "$R/agent.py" rows "$SOCK" 2>/dev/null | sed 's/$/\\n/' | tr -d '\n')
+  rows+=$helpers extra+=$helpers
+  machine; usage_bar
   [[ $dmap == "$lastmap" ]] || { print -rn -- "$dmap" >| "$SD/dash.map" 2>/dev/null && lastmap=$dmap; }   # what a click on a button means (act.py dash)
   tn=${tn//\\/∖}   # display only: %b would read a backslash as an escape
-  if [[ $layout == banner ]]; then
-    machine; totals
-    ub=" ${B}Usage${N}  ${G}$(date '+%H:%M:%S')${N}\n$(usage_block)$(codex_usage)\n ${G}${MACH}${N}"
-    bb=" ${Y}${B}${tn:-CONTROL BOARD}${N} ${IN} ${ni} ${N} ${RV} ${nr} ${N} ${GRN}${nw} ●${N}  ${REPLY}\n${rows}"
+  if [[ $shown != 1 ]]; then :
+  elif [[ $layout == banner ]]; then
+    # tabs, usage and machine are in the boards bar: here only what it has no room for (every tab's button, note cards, helpers)
     if ! { [[ -f $SD/crm_cache.pid ]] && kill -0 $(<$SD/crm_cache.pid) 2>/dev/null; }; then
       ( "$R/crm_cache.sh" </dev/null >/dev/null 2>&1 & )
       for i in {1..12}; do [[ -f $SD/crm_compact.txt ]] && break; sleep 0.1; done   # first start: give the CRM a moment
     fi
     cb=$(cat "$SD/crm_compact.txt" 2>/dev/null || print " Panels loading…")
+    [[ $cb == *"No panels yet"* ]] && cb="${G}Nothing waits for a click. Tabs and usage: boards bar on the left.${N}"
     tput cup 0 0
-    { printf "%b" "$ub"; printf '\x1e'; printf "%b" "$bb"; printf '\x1e'; print -r -- "$cb"; } | /usr/bin/python3 "$R/banner_render.py" $(( $(tput cols) - 2 )) $(tput lines) | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) "$HL"
+    { printf "%b" "$extra"; printf '\x1e'; print -r -- "$cb"; } | /usr/bin/python3 "$R/banner_render.py" $(( $(tput cols) - 2 )) $(tput lines) | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) none
     tput ed
   else
     out=" ${Y}${B}CONTROL BOARD${N}${tn:+  ${B}${tn}${N}}  $(date '+%H:%M:%S')\n"
-    machine; totals
+    totals
     out+=" ${IN} ${ni} input ${N} ${RV} ${nr} review ${N} ${GRN}${nw} working${N}  ${REPLY}\n\n${rows}"
     out+="\n$(usage_block)$(codex_usage)"
     out+="\n ${G}${MACH}${N}\n"
     used=$(( ${#${(@f)"$(printf '%b.' "$out")"}} - 1 ))   # rows the frame already holds; the cheatsheet gets what is left
     out+="$(legend $(( $(tput cols) - 4 )) $(( $(tput lines) - 2 - used )))"
-    tput cup 0 0; printf "%b" "$out" | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) "$HL"; tput ed
+    tput cup 0 0; printf "%b" "$out" | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) none; tput ed
   fi
   # the lock and the labels only need another look when the layout or the pane list changed since the last tick
   key="$S|$wl|$key"
@@ -218,5 +245,6 @@ while true; do
   fi
   "$R/alerts.sh" apply 2>/dev/null       # safety net: alerts follow state even if a hook was missed (one scan for every board)
   if (( anyw || EPOCHSECONDS - lastact < ${MT_ACTIVE_WINDOW:-60} )); then wait=2; else wait=5; fi
+  [[ -n $MT_TICK_LOG ]] && print -r -- "wait $wait" >> "$MT_TICK_LOG"
   read -t $wait -k 1 -s woke
 done

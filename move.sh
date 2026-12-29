@@ -20,6 +20,4 @@ done < <(tmux list-panes -t $S -f '#{==:#{pane_floating_flag},0}' -F '#{pane_id}
 [[ -z $nb ]] && exit 0
 [[ $nlab == SIDEBAR || -n $nslot ]] && exit 0   # nothing swaps into the boards bar or a placeholder
 [[ $nlab == DASHBOARD ]] && { tmux display-message "The dashboard stays in the centre"; exit 0; }
-tmux swap-pane -s $cur -t $nb
-tmux select-pane -t $cur
-"$D/relabel.sh"
+source "$D/mt.zsh"; mt_strips_off; mt_swap $cur $nb $S
