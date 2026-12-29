@@ -188,7 +188,7 @@ Writing one: `t_tabs` makes a light board (real panes, sizes, options, keys and 
 | `agent.py`, `skills/`, `install-skills.sh` | hand a task to the other model and bring its answer back; the skills that teach Claude Code and Codex to use it and the file viewer |
 | `view.py` | file viewer: local on-demand server, one window per file that follows its tab, feedback typed into the tab that opened it (`state/view/`) |
 | `app/viewer/` | native viewer shell (AppKit + WebKit, `build.sh`): floating panels over the terminal, full screen included |
-| `codex-hook.py`, `codex_usage.py` | native Codex lifecycle hooks and available usage snapshots |
+| `codex-hook.py`, `codex_usage.py` | native Codex lifecycle hooks; usage of the Codex account (`state/codex-usage.json`): after every answer, and asked from Codex itself every 5 minutes (no message, no tokens), so it shows on every board while you are signed in |
 | `shell.zsh` | sourced by `~/.zshrc`: a `codex` typed by hand in a tab starts through `llm.sh` |
 | `notify.py` | macOS notification when a tab needs you and you are not looking at it |
 | `app/hover/` | the hover helper (`build.sh`): the title-bar icon under the mouse, in the tmux option `@hover` |

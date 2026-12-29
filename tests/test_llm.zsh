@@ -117,6 +117,24 @@ JSON
     assert_eq "$(print -r -- "$out" | grep -c 'Codex 5h    █')" 1 'a bar like Claude'
 }
 
+# the limits of the Codex account are in the bar without any Codex tab, as long as somebody is signed in
+test_codex_usage_without_a_codex_tab() {
+  t_env; export MT_USAGE_BIN=$TMUX_TMPDIR/codex-account MT_USAGE_EVERY=1
+  cat > $MT_USAGE_BIN <<'STUB'
+#!/bin/zsh
+if [[ $1 == login ]]; then [[ -e ${0:h}/out ]] && { print -u2 "Not logged in"; exit 1; }; print "Logged in using ChatGPT"; exit; fi
+r=$(( $(date +%s) + 7230 ))
+while read -r line; do case $line in
+  *initialize\"*) print '{"id":1,"result":{}}' ;;
+  *rateLimits*) print '{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":15,"windowDurationMins":300,"resetsAt":'$r'},"secondary":{"usedPercent":17,"windowDurationMins":10080,"resetsAt":'$r'}}}}}' ;;
+esac; done
+STUB
+  chmod +x $MT_USAGE_BIN; t_board board 4; trap t_teardown EXIT
+  local u=$MT_STATE/usage.bar
+  till 15 'grep -q "Codex week|17" $u 2>/dev/null'; assert_has "$(<$u)" 'lim|Codex 5h|15|' 'five hours' && assert_has "$(<$u)" 'lim|Codex week|17|' week || return 1
+  : > $TMUX_TMPDIR/out; till 15 '! grep -q Codex $u'; assert_not_has "$(<$u)" Codex 'signed out: gone'
+}
+
 test_title_menu_click_targets_clicked_pane() {
   t_env; trap t_teardown EXIT
   stub_llms; t_board

@@ -26,25 +26,25 @@ usage_block() {
 usage_bar() {  # state/usage.bar: usage and machine, for the bottom of the boards bar (sidebar.sh starts no process for them)
   local out="" l5 r5 l7 r7 a b c d
   [[ -f $SD/usage.json ]] && read -r l5 r5 l7 r7 <<< "$(jq -r '[.rate_limits.five_hour.used_percentage // -1, .rate_limits.five_hour.resets_at // 0, .rate_limits.seven_day.used_percentage // -1, .rate_limits.seven_day.resets_at // 0] | map(floor) | @tsv' "$SD/usage.json" 2>/dev/null)"
-  [[ $l5 == <-> ]] && out+="lim|Claude 5h|$l5|$r5"$'\n'
-  [[ $l7 == <-> ]] && out+="lim|Claude week|$l7|$r7"$'\n'
-  if (( $#codex_status )); then
+  [[ -n $l7 ]] && out+="lim|Claude 5h|$l5|$r5"$'\n'"lim|Claude week|$l7|$r7"$'\n'      # -1: not known now, n/a
+  if [[ -f $SD/codex-usage.json ]]; then
     read -r a b c d <<< "$(codex_limits)"
     out+="lim|Codex 5h|$a|$b"$'\n'"lim|Codex week|$c|$d"$'\n'
   fi
   [[ -n $MACH ]] && out+=$MKV
   [[ $out == "$lastuse" ]] || { print -rn -- "$out" >| "$SD/usage.bar.tmp" && mv -f "$SD/usage.bar.tmp" "$SD/usage.bar" && lastuse=$out; } 2>/dev/null
 }
-codex_limits() {   # "<5h percent> <reset> <week percent> <reset>", -1 0 when unknown: the newest Codex status file that has each limit
-  local file
-  for file in "$codex_status[@]"; do [[ -f $file ]] && cat "$file"; done | jq -sr '
-    def latest($key):
-      [.[].rate_limits[$key] | select(.resets_at > now)] | max_by(.timestamp) |
-      if . == null or .used_percentage == null then [-1, 0] else [(.used_percentage | floor), (.resets_at | floor)] end;
-    (latest("five_hour") + latest("seven_day")) | @tsv'
+codex_limits() {   # "<5h percent> <reset> <week percent> <reset>", -1 0 when unknown or over: the account's, whatever tab or board (codex-usage.json)
+  jq -r 'def limit($key): .rate_limits[$key] | if (.resets_at // 0) > now then [(.used_percentage | floor), (.resets_at | floor)] else [-1, 0] end;
+    (limit("five_hour") + limit("seven_day")) | @tsv' "$SD/codex-usage.json" 2>/dev/null || print -- "-1 0 -1 0"
 }
-codex_usage() {   # the same two gauges as Claude, from the newest Codex status file that has each limit
-  (( $#codex_status )) || return 0
+codex_ask() {      # Codex says it itself, in the background: every 5 min (MT_USAGE_EVERY), so that the lines are there without a Codex tab
+  (( EPOCHSECONDS - ${ASKED:-0} >= ${MT_USAGE_EVERY:-300} )) || return 0
+  local bin=${MT_USAGE_BIN:-$("$R/llm.sh" bin codex </dev/null 2>/dev/null)}; ASKED=$EPOCHSECONDS
+  [[ -x $bin ]] && /usr/bin/python3 -I "$R/codex_usage.py" refresh "$SD/codex-usage.json" "$bin" </dev/null >/dev/null 2>&1 &!
+}
+codex_usage() {   # the same two gauges as Claude
+  [[ -f $SD/codex-usage.json ]] || return 0
   local p5 r5 p7 r7 out=""
   read -r p5 r5 p7 r7 <<< "$(codex_limits)"
   if [[ $p5 == <-> ]]; then out+=" Codex 5h    $(hbar $p5) ${(l:3:)p5}% ${G}(resets in $(left $r5))${N}\n"; else out+=" Codex 5h    ${G}n/a${N}\n"; fi
@@ -107,7 +107,7 @@ while true; do
   # hidden (settings.sh height 0): this pane sits in a window of its own; it keeps feeding the bar, the labels and the alerts, and draws nothing
   [[ $shown == 1 ]] || wl=$(tmux display -p -t "=$S:" '#{window_layout}' 2>/dev/null)
   [[ -n $MT_TICK_LOG ]] && print -r -- "tick $EPOCHSECONDS $S" >> "$MT_TICK_LOG"   # tests only
-  rows=""; extra=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; tc=0; tx=0; tw=0; titles=""
+  rows=""; extra=""; ni=0; nr=0; nw=0; key=""; anyw=0; lastact=0; dmap=""; tc=0; tx=0; tw=0; titles=""
   while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow ttl; do
     if [[ $ses == board* ]]; then
       [[ $shared == SIDEBAR ]] || titles+="$id${ttl#* }"$'\n'      # (the bar's title is the face of the mascot: it changes all the time)
@@ -135,7 +135,7 @@ while true; do
     if [[ -n $llm ]]; then
       local_context=$(jq -r '.context_window.used_percentage | select(type == "number" and . >= 0 and . <= 100) | floor' "$f.status.json" 2>/dev/null)
       [[ -n $local_context ]] && local_context="${local_context}%" || local_context="n/a"
-      [[ $llm == codex ]] && { provider=Codex; pcol=$PCX; codex_status+=("$f.status.json"); } || { provider=Claude; pcol=$PCL; }
+      [[ $llm == codex ]] && { provider=Codex; pcol=$PCX; } || { provider=Claude; pcol=$PCL; }
     fi
     if [[ -z $provider && $cmd == (zsh|bash|sh|fish) ]]; then
       [[ -e $f || -e $f.status.json ]] && rm -f "$f" "$f.status.json" 2>/dev/null
@@ -192,7 +192,7 @@ while true; do
   (( $#recent )) && [[ -n $MT_TICK_LOG ]] && print -r -- "agents" >> "$MT_TICK_LOG"
   helpers=""; (( $#recent )) && helpers=$(/usr/bin/python3 -I "$R/agent.py" rows "$SOCK" 2>/dev/null | sed 's/$/\\n/' | tr -d '\n')
   rows+=$helpers extra+=$helpers
-  machine; usage_bar
+  machine; codex_ask; usage_bar
   [[ $dmap == "$lastmap" ]] || { print -rn -- "$dmap" >| "$SD/dash.map" 2>/dev/null && lastmap=$dmap; }   # what a click on a button means (act.py dash)
   tn=${tn//\\/∖}   # display only: %b would read a backslash as an escape
   if [[ $shown != 1 ]]; then :
