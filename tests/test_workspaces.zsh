@@ -84,7 +84,7 @@ test_sidebar_lists_boards_and_highlights_the_one_on_screen() {
   local -a L=("${(@f)f}")
   assert_eq "$(W list | cut -d'|' -f1-6)" $'1|board|board-1|0|0|0\n2|board-2|CRM dev|0|0|0' 'list: number, session, name, waiting, review, working' || return 1
   assert_has "${L[1]}" "⌵ board-1" 'current marked, no title row' && assert_has "$f" $'\n⌵ CRM dev' 'second named' &&
-  assert_has "${L[2]}" "  $   T1 tmp  ○ shell" 'its tabs below it' && assert_has "$f" " + New board" new-row || return 1
+  assert_has "${L[3]}" "  $   T1 tmp  ○ shell" 'its tabs below it' && assert_has "$f" " + New board" new-row || return 1
   assert_has "$("$ROOT/sidebar.sh" frame 30 40)" $'\e[1;38;5;220mboard-1' 'highlight colour, bold' || return 1
   f=$(tmux display -p -t $(pid_of SIDEBAR) '#{E:pane-border-format}')
   assert_has "$f" " BOARDS " title && assert_eq "$(grep -o "range=control|." <<< "$f")" "range=control|5" 'its only button: settings' || return 1
@@ -120,7 +120,7 @@ test_click_rows_switch_close_new() {
   for k in 1 2 9; do assert_has "$(tmux list-keys -T prefix $k)" "ws.sh' switch-n $k" "Ctrl-b $k" || return 1; done
   W switch-n 7 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'no 7th board: nothing moves' || return 1
   W switch-n 1 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board 'Ctrl-b 1' || return 1
-  W click $(( y + 1 )) 28 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)$(tmux show -v -t board-2 @ws_armed 2>/dev/null)" board-2 'a tab row goes to the tab and has no ✕' || return 1
+  W click $(( y + 2 )) 28 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)$(tmux show -v -t board-2 @ws_armed 2>/dev/null)" board-2 'a tab row goes to the tab and has no ✕' || return 1
   W click $y 21 ""; assert_eq "$(tmux show -v -t board-2 @ws_armed 2>/dev/null)" "" 'column 21 is not the ✕' || return 1
   W switch board ""; W click $y 28 ""; assert_eq "$(tmux show -v -t board-2 @ws_armed)" 1 '✕ arms' && tmux has-session -t "=board-2" || return 1
   W click $y 21 ""; ! tmux has-session -t "=board-2" 2>/dev/null || { print "the second click, on the word Close?, did not close"; return 1; }

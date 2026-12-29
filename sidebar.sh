@@ -2,7 +2,7 @@
 # sidebar.sh : the left bar. Lists the boards and, under each, its tabs one per row with what each one is doing, in the colours
 # from Settings; the board on screen is highlighted. One `tmux list-panes -a` per refresh, no jq / python in the loop.
 #  ⌵ Sales            ✎ ▲ ▼  ✕     ⌵ folds the board (> opens it; a dot tells when a folded one needs you); click = switch, ✕ twice = close; on the board on screen: rename, move up / down
-#    ▟█▙ T1 Audit  ○ review     a tab: Claude's mascot (three columns), >_ ChatGPT, $ shell; its label; the name you gave it; its status. Click = go to that tab
+#    ▟█▙ T1 Audit  ○ review     a tab: Claude's mascot or the logo of Codex (three columns), $ shell; its label; the name you gave it; its status. Click = go to that tab
 #    ▟█▙ T2        ○ input            (what it asks, and the ✋, are in the tab itself and in the notification)
 #   ── minimized ─────────
 #    ▟█▙ Audit     ○ working ↗  a minimized tab: its name (or folder), no number; click = back on its board, as the last tab: click its ↗ (the rest of the row does nothing)
@@ -131,28 +131,36 @@ usage_row() {  # usage_row <line of USE> <width> : "lim|<name>|<percent>|<reset 
 }
 [[ -n $MT_SEED ]] && RANDOM=$MT_SEED      # tests only: the same whistles every time
 FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0; typeset -a FACE_AT PLAY   # the face of the working Claude tabs, when it changes, where they are drawn
-face() {  # the next face once the time of this one is over (MT_ANIM); only the mascots are redrawn. Nothing works: the normal face
-  local y o=""
+SPIN=$MT_LOOK[codex.mark] TURN=0 SPIN_END=0; typeset -a SPIN_AT          # the same for the logo of the working Codex tabs
+face() {  # the next face once the time of this one is over (MT_ANIM, MT_SPIN); only the mascots and logos are redrawn. Nothing works: the normal face
+  local y o="" new=0
   if (( ! $#MT_ANIM || ! $#FACE_AT )); then
-    [[ $FACE == "$MT_LOOK[claude.mark]" ]] && return 0
-    FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0; PLAY=()
-  else
-    (( EPOCHREALTIME < FACE_END )) && return 0
+    [[ $FACE == "$MT_LOOK[claude.mark]" ]] || { FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0 new=1; PLAY=(); }
+  elif (( EPOCHREALTIME >= FACE_END )); then
     (( STEP++ ))
     if (( STEP > $#PLAY )); then      # a new round
       STEP=1; if (( $#PLAY && RANDOM % 10 == 0 )); then PLAY=($MT_WHISTLE); else PLAY=($MT_ANIM); fi
     fi
-    FACE=${PLAY[STEP]%:*}; FACE_END=$(( EPOCHREALTIME + ${PLAY[STEP]##*:} ))
-    for y in $FACE_AT; do o+=$'\e['"$y;3H${FACE_C}${FACE}${N}"; done
+    FACE=${PLAY[STEP]%:*}; FACE_END=$(( EPOCHREALTIME + ${PLAY[STEP]##*:} )) new=1
+    for y in $FACE_AT; do o+=$'\e['"$y;3H${FACE_C}${MT_SMALL[$FACE]:-$FACE}${N}"; done
   fi
-  print -rn -- "$o"$'\e]2;face '"$FACE"$'\a'     # the title: tmux redraws the title rows, nothing else
+  if (( ! $#MT_SPIN || ! $#SPIN_AT )); then
+    [[ $SPIN == "$MT_LOOK[codex.mark]" ]] || { SPIN=$MT_LOOK[codex.mark] TURN=0 SPIN_END=0 new=1; }
+  elif (( EPOCHREALTIME >= SPIN_END )); then
+    TURN=$(( TURN % $#MT_SPIN + 1 )); SPIN=$MT_SPIN[TURN]; SPIN_END=$(( EPOCHREALTIME + 0.25 )) new=1
+    for y in $SPIN_AT; do o+=$'\e['"$y;3H${SPIN_C}${SPIN}${N}"; done
+  fi
+  (( new )) && print -rn -- "$o"$'\e]2;face '"${(ml:3:)SPIN}${(ml:3:)FACE}"$'\a'     # the title: tmux redraws the title rows, nothing else
+  true
 }
 mark() {  # the icon of the row being drawn: mk its text, mc its colour (reads llm, st and y of frame)
   case $llm in claude) mk=$MT_LOOK[claude.mark] mc=$LCL ;; codex) mk=$MT_LOOK[codex.mark] mc=$LCX ;; *) mk='$' mc=$G ;; esac
   [[ $LKE == true ]] || mc=$G
+  if [[ $llm == codex && $LKE == true && -n $MT_LOOK[codex.logo] ]]; then case $st in input) mc=$LCA ;; review) mc=$RVF ;; esac; fi
+  [[ $llm == codex && $st == working && $#MT_SPIN -gt 0 ]] && { mk=$SPIN SPIN_C=$mc; SPIN_AT+=($(( y + 1 ))); }
   [[ $llm == claude ]] || return 0
-  if [[ $st == working ]]; then mk=$FACE FACE_C=$mc; FACE_AT+=($(( y + 1 ))); return 0; fi
-  mk=${MT_FACE[${st%%:*}]:-$mk}
+  if [[ $st == working ]]; then mk=${MT_SMALL[$FACE]:-$FACE} FACE_C=$mc; FACE_AT+=($(( y + 1 ))); return 0; fi
+  mk=${MT_FACE[${st%%:*}]:-$mk}; mk=${MT_SMALL[$mk]:-$mk}
   if [[ $LKE == true ]] && (( $#MT_FACE )); then case $st in input) mc=$LCA ;; review) mc=$RVF ;; esac; fi
   true
 }
@@ -171,7 +179,7 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
   local W=$1 H=$2 out=$'\e[H' i s r row kind y bg num tail name x cx pad n=$#BOARDS avail k
   local gts gb gd ga gh gm gpr gslow suf csuf lab id llm st seen sel nm mk mc NC=0; local -a gplain gcol
   local dot; local -A R; local SW=$(( W - 10 )) ST_T ST_C ST_BG   # "  <mark> T2  " + status (less the names, when a tab has one)
-  MAP=""; FACE_AT=(); ARROW=(); mt_rows $H
+  MAP=""; FACE_AT=(); SPIN_AT=(); ARROW=(); mt_rows $H
   for s in $BOARDS; do for r in ${(f)B_ROWS[$s]} ${(f)B_MIN[$s]}; do R[${${r#*$'\t'}%%$'\t'*}]=$r; done; done
   # a column for the names of the tabs, as wide as the longest one shown, as far as the status leaves room (none in a narrow bar)
   pad=20; for row in ${(M)ROWS:#(tab|min)\|*}; do nm=${R[${row##*|}]}; nm=${"${(@ps:\t:)nm}"[7]}; k=${(m)#nm}
@@ -264,8 +272,9 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
 
 if [[ $1 == frame ]]; then load; load2; mt_model; frame ${2:-22} ${3:-40}; print; exit 0; fi
 
-printf '\e[?25l\e[?7l'; trap 'printf "\e[?25h\e[?7h"' EXIT; clear
-SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""
+# the alternate screen has no history: else a pane that grows gets old rows back on top, and until the next frame every click is a row off
+printf '\e[?1049h\e[?25l\e[?7l'; trap 'printf "\e[?25h\e[?7h\e[?1049l"' EXIT; clear
+SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_lib_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""
 # the helper that sees the mouse over the title-bar icons and the ↗ of minimized tabs (app/hover, optional): one per server, ends with this script
 HV=${MT_HOVER:-$HOME/Library/Application Support/MultitaskTmux/hover}
 if [[ -x $HV ]]; then
@@ -274,7 +283,7 @@ if [[ -x $HV ]]; then
   print $! >| $SD/hover.pid
 fi
 while true; do
-  mt_stamp "$SELF"; a=$REPLY; mt_stamp "$R/mt.zsh"
+  mt_stamp "$SELF"; a=$REPLY; mt_lib_stamp "$R/mt.zsh"
   [[ $a == "$BORN" && $REPLY == "$LIB" ]] || exec "$SELF"   # the board was updated: restart with the new code
   mt_stamp "$SETTINGS"; now=$REPLY; mt_stamp "$R/defaults.json"; now+="/$REPLY"; [[ $now == "$seen" ]] || { load; load2; seen=$now; }
   mt_model "$TMUX_PANE"; idle_marks
@@ -287,6 +296,7 @@ while true; do
   while (( (left = until - EPOCHREALTIME) > 0 )); do
     face
     if (( $#MT_ANIM && $#FACE_AT )); then t=$(( FACE_END - EPOCHREALTIME )); (( t < 0.05 )) && t=0.05; (( t < left )) && left=$t; fi
+    if (( $#MT_SPIN && $#SPIN_AT )); then t=$(( SPIN_END - EPOCHREALTIME )); (( t < 0.05 )) && t=0.05; (( t < left )) && left=$t; fi
     read -t $left -k 1 -s key && { [[ $key == h ]] || break; arrows; key=""; }     # h = from the hover helper
   done
 done

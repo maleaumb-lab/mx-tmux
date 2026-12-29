@@ -15,6 +15,9 @@ t_env() {
   export MT_STATE=$TMUX_TMPDIR/state MT_SETTINGS=$TMUX_TMPDIR/settings.json
   export MT_HOVER=${MT_HOVER:-$TMUX_TMPDIR/none}       # no helper that watches the real mouse
   export MT_FACES=${MT_FACES:-$TMUX_TMPDIR/none}       # the mascot keeps still, except in the test that plays it
+  export MT_CODEX_FONT=${MT_CODEX_FONT:-$TMUX_TMPDIR/none}      # Codex wears >_, except in the tests of its logo
+  export MT_SMALL_FONT=${MT_SMALL_FONT:-$TMUX_TMPDIR/none}      # the same faces in the bar and in the titles, except in the test of the small ones
+  export MT_SPIN_FONT=${MT_SPIN_FONT:-$TMUX_TMPDIR/none}
   export MT_CLAUDE_SESSIONS=$TMUX_TMPDIR/sessions      # never the real Claude Code sessions
   export MT_PANELS=$TMUX_TMPDIR/panels.json            # never the commands of the real panels box: no panel, unless a test writes its own file there
   mkdir -p $MT_STATE $MT_CLAUDE_SESSIONS; print '{"panels":[]}' > $MT_PANELS

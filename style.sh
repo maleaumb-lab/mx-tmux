@@ -22,8 +22,8 @@ tmux set -t $S set-titles on
 tmux set -t $S set-titles-string '#{?#{@task_name},#{@task_name},MultitaskTmux}'
 # Title bar: label name · folder · ✋ when it needs you ............ +  ◉  ⇱  ✕
 # (tmux cannot see hover: app/hover/hover.swift does, and names the icon under the mouse in @hover)
-# Model mark, first thing in the title bar: its mascot for Claude (in its orange, no box around it, not bold: bold would smear it), >_ on white for
-# ChatGPT (subtle: no box either); with the product's name where the tab is wide enough (full). Shells and every non-tab pane have none.
+# Model mark, first thing in the title bar: its mascot for Claude (in its orange, no box around it, not bold: bold would smear it), the OpenAI logo for
+# Codex, the same way (without its font: >_ on white, subtle: no box either); with the product's name where the tab is wide enough (full). Shells and every non-tab pane have none.
 M=""; mt_review "$CR"; RC=$REPLY
 if [[ $LE == true ]]; then
   for m in claude codex; do
@@ -33,7 +33,13 @@ if [[ $LE == true ]]; then
       face='#{P:#{?#{&&:#{==:#{@label},SIDEBAR},#{m:face *,#{pane_title}}},#{=-3:pane_title},}}'
       mk="#{?#{==:#{@state},working},#{?$face,$face,$mk},#{?#{==:#{@state},input},#[fg=$MT_LOOK[claude.ask]]$MT_FACE[input]#[fg=$MT_LOOK[claude.acc]],#{?#{==:#{@idle},1},$MT_FACE[idle],#{?#{&&:#{==:#{@state},review},#{!=:#{@ack},1}},#[fg=$RC]$MT_FACE[review]#[fg=$MT_LOOK[claude.acc]],$MT_FACE[ready]}}}}"
     fi
-    if [[ $LS == full && $m == claude ]]; then M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc]] $mk#{?#{e|>=:#{pane_width},80}, $MT_LOOK[$m.name],}#[default],}"
+    if [[ $m == codex ]] && (( $#MT_SPIN )); then      # at work: turned as in the boards bar right now
+      face='#{P:#{?#{&&:#{==:#{@label},SIDEBAR},#{&&:#{m:face *,#{pane_title}},#{==:#{w:pane_title},11}}},#{=3:#{=-6:pane_title}},}}'
+      mk="#{?#{&&:#{==:#{@state},working},$face},$face,$mk}"
+    fi
+    [[ $m == codex && -n $MT_LOOK[codex.logo] ]] &&      # its colour says the rest
+      mk="#{?#{==:#{@state},input},#[fg=$MT_LOOK[claude.ask]],#{?#{&&:#{==:#{@state},review},#{!=:#{@ack},1}},#[fg=$RC],}}$mk#[fg=$MT_LOOK[codex.acc]]"
+    if [[ $LS == full && ( $m == claude || -n $MT_LOOK[codex.logo] ) ]]; then M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc]] $mk#{?#{e|>=:#{pane_width},80}, $MT_LOOK[$m.name],}#[default],}"
     elif [[ $LS == full ]]; then M+="#{?$(mt_look_on $m),#[bg=$MT_LOOK[$m.acc] fg=$MT_LOOK[$m.ink] bold] $MT_LOOK[$m.mark] #{?#{e|>=:#{pane_width},80},$MT_LOOK[$m.name] ,}#[default],}"
     else M+="#{?$(mt_look_on $m),#[fg=$MT_LOOK[$m.acc]] $mk#[default],}"; fi
   done

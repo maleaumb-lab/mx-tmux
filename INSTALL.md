@@ -9,6 +9,9 @@ git clone https://github.com/maleaumb-lab/mx-tmux ~/Developer/MultitaskTmux
 cd ~/Developer/MultitaskTmux && ./build-app.sh
 cp app/font/MultitaskTmuxMark.ttf ~/Library/Fonts/     # Claude's mascot in the tab titles (without it: ✻)
 cp app/font/MultitaskTmuxFaces.ttf ~/Library/Fonts/    # its other faces: it walks, looks around, winks and sometimes whistles while Claude works (without it: it keeps still)
+cp app/font/MultitaskTmuxSmall.ttf ~/Library/Fonts/    # the same faces, smaller, for the boards bar (without it: the large ones)
+cp app/font/MultitaskTmuxCodex.ttf ~/Library/Fonts/    # the logo of Codex in the tab titles (without it: >_)
+cp app/font/MultitaskTmuxSpin.ttf ~/Library/Fonts/     # the same logo turned: it spins while Codex works (without it: it keeps still)
 ```
 `build-app.sh` builds `~/Applications/MultitaskTmux.app` (Desktop alias and Dock icon), links `~/.config/tmux-board` to the clone, and puts `board` and `crmdash` in `/opt/homebrew/bin`. Safe to run again. The scripts expect that `~/.config/tmux-board` link, so do not skip this step or move the clone afterwards.
 
@@ -29,7 +32,14 @@ Merge this into `~/.claude/settings.json` (keep what is already there; each even
   }
 }
 ```
-If a `statusLine` already exists, ask the owner before replacing it (`statusline-tee.sh` wraps a status line; read its header first). Codex tabs: see `codex-hook.py`.
+If a `statusLine` already exists, ask the owner before replacing it (`statusline-tee.sh` wraps a status line; read its header first).
+
+**Codex** (the same badges). Add this line to `~/.zshrc`, so that a `codex` typed by hand is connected like one started with ▷, then open a new tab:
+```sh
+[[ -r ~/.config/tmux-board/shell.zsh ]] && source ~/.config/tmux-board/shell.zsh
+```
+The first Codex you start on the board says **Hooks need review**: choose **Trust all and continue** (or `/hooks` later). Until then its tab stays on "ready". Codex asks again when the clone moves to another folder.
+
 Optional: `./install-skills.sh` teaches Claude Code and Codex to start each other and to show a file in the viewer.
 
 ## 3. Start

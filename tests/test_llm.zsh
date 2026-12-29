@@ -74,6 +74,21 @@ test_codex_launch_busy_guard_and_return_to_shell() {
     assert_eq "$(tmux display -p -t "$dash" '#{pane_left}:#{pane_top}:#{pane_width}:#{pane_height}')" "$geom" 'dashboard position'
 }
 
+# a Codex typed by hand goes the same way as one started by ▷ (shell.zsh); everything that is not a conversation is left alone
+test_codex_typed_by_hand() {
+  t_env; trap t_teardown EXIT
+  stub_llms; t_tabs
+  local p=$(pid_of T1) got
+  got=$MT_STATE/${p#%}.argv
+  tmux send-keys -t $p "export MT_CODEX_BIN=${(q)MT_CODEX_BIN} MT_STATE=${(q)MT_STATE}; source ${(q)ROOT}/shell.zsh; codex exec hello" Enter
+  till 10 '[[ -s $got ]]'; assert_eq "$(<$got)" $'exec\nhello' 'codex exec: untouched' && assert_eq "$(llm_option $p @llm_run)" '' 'and not a conversation' || return 1
+  rm -f $got; tmux send-keys -t $p quit Enter; sleep 0.3; tmux send-keys -t $p "codex resume 'my chat'" Enter
+  wait_llm $p codex || return 1; till 10 '[[ -s $got ]]'
+  assert_has "$(<$got)" 'hooks.Stop=' 'hooks connected' && assert_has "$(<$got)" --no-daemon 'its own process: a shared one does not know the tab' &&
+  assert_eq "$(tail -2 $got)" $'resume\nmy chat' 'its arguments arrive' && assert_eq "$(llm_option $p @state)" ready 'has a status' || return 1
+  tmux send-keys -t $p quit Enter; wait_llm $p shell && assert_eq "$(llm_option $p @llm_run)" '' 'over: a shell again'
+}
+
 test_llm_defaults_for_grid_and_banner_add() {
   t_env; trap t_teardown EXIT
   stub_llms; t_board

@@ -96,9 +96,9 @@ machine() {
   MACH="CPU ${cpu:-?}%${gpu:+ · GPU ${gpu}%} · Load ${load} · Batt ${batt}"
 }
 totals() { REPLY="${G}boards${N} ${PCL}${MT_LOOK[claude.mark]:-✻}${tc}${N} ${PCX}${MT_LOOK[codex.mark]:->_}${tx}${N} ${GRN}●${tw}${N}"; }   # Claude tabs, ChatGPT tabs, tabs at work
-SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""; lastkey=""; sep=$'\x1f'
+SELF=${0:A}; mt_stamp "$SELF"; BORN=$REPLY; mt_lib_stamp "$R/mt.zsh"; LIB=$REPLY; seen=""; lastkey=""; sep=$'\x1f'
 while true; do
-  mt_stamp "$SELF"; a=$REPLY; mt_stamp "$R/mt.zsh"
+  mt_stamp "$SELF"; a=$REPLY; mt_lib_stamp "$R/mt.zsh"
   [[ $a == "$BORN" && $REPLY == "$LIB" ]] || exec "$SELF"   # the board was updated: restart with the new code
   mt_stamp "$SETTINGS"; now=$REPLY; mt_stamp "$R/defaults.json"; now+="/$REPLY"; [[ $now == "$seen" ]] || { colours; seen=$now; }
   # the board this pane is on right now

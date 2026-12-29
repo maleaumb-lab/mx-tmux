@@ -17,7 +17,7 @@ A tmux "control board" for running Claude Code, Codex, and shells side by side o
 ## Boards bar (left)
 ```
 ⌵ Sales outreach      ✎ ▲ ▼ ✕   the board on screen: in colour, bold; ⌵ folds a board to its name, > opens it (board-1, board-2 ... without a name); ✎ rename, ▲ ▼ move, ✕ close
-  ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, >_ ChatGPT, $ shell; label; its name (✎), else its folder; status
+  ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, the logo of Codex, $ shell; label; its name (✎), else its folder; status
   >_  T3        ○ input
   $   T4        ○ shell
 
@@ -109,7 +109,7 @@ When a tab's state **changes** to *needs input* or *review*, `mt_state.put()` st
 
 Click **▷** in a tab’s title bar and pick **Claude Code**, **Codex**, or **Shell**. Start from a shell prompt. Exit the active session before starting another one in the same tab. The **Sessions** settings picker controls what **+**, `board add`, and new boards start in their terminal tabs. The initial default is Shell.
 
-On first launch, use Codex’s `/hooks` command to review and trust the MultitaskTmux hooks. The launcher registers them for that Codex invocation. It looks for `codex` on PATH and in the ChatGPT and Codex app bundles. Set `MT_CODEX_BIN` to an absolute executable path for another installation.
+On first launch Codex says **Hooks need review**: trust the MultitaskTmux hooks (or later, with `/hooks`); until then its tab stays on "ready". The launcher registers them for that Codex invocation. A `codex` typed by hand in a tab goes through the same launcher when `~/.zshrc` sources `shell.zsh` (INSTALL.md); without that line it shows no status. It looks for `codex` on PATH and in the ChatGPT and Codex app bundles. Set `MT_CODEX_BIN` to an absolute executable path for another installation.
 
 Both layouts show the provider, state, and context per LLM tab. Claude usage comes from its status line. Codex usage and context come from the latest token snapshots available to its turn-completion hook. Codex context is the latest reported turn token count as a fraction of the reported context window. Missing context and unavailable or expired Codex quota windows show `n/a`. Claude name suggestions are hidden in Codex tabs.
 
@@ -118,8 +118,8 @@ Each tab wears the look of what it runs, so you can tell Claude from ChatGPT wit
 
 | Tab | Title bar (first thing on the left) | Tab itself (strength **full**) | Dashboard row | Boards bar |
 |---|---|---|---|---|
-| Claude Code | Claude's mascot in terracotta `#d97757` (with `Claude` in a tab 80+ columns wide). It is drawn by a small font of its own, `app/font/MultitaskTmuxMark.ttf`, installed in `~/Library/Fonts`; without it the mark is `✻`. While Claude works it walks, looks around, winks and sometimes whistles (`MT_ANIM` in `mt.zsh`); it is dizzy and red when it needs input, wears sunglasses, in blue, for a review, smiles when ready and sleeps when idle for a day (`MT_FACE`; faces from `app/font/MultitaskTmuxFaces.ttf`) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | mascot + n |
-| ChatGPT (Codex) | `>_` black on white (`>_ ChatGPT` when wide) | near black `#131619`, neutral text `#ececec` | `Codex` in white | `>_n` |
+| Claude Code | Claude's mascot in terracotta `#d97757` (with `Claude` in a tab 80+ columns wide). It is drawn by a small font of its own, `app/font/MultitaskTmuxMark.ttf`, installed in `~/Library/Fonts`; without it the mark is `✻`. While Claude works it walks, looks around, winks and sometimes whistles (`MT_ANIM` in `mt.zsh`); it is dizzy and red when it needs input, wears sunglasses, in blue, for a review, smiles when ready and sleeps when idle for a day (`MT_FACE`; faces from `app/font/MultitaskTmuxFaces.ttf`, smaller ones for the boards bar from `MultitaskTmuxSmall.ttf`) | warm dark brown `#171210`, cream text `#f0eee6` | `Claude` in terracotta | mascot + n |
+| ChatGPT (Codex) | The OpenAI logo in white, red when it needs input, blue for a review; it turns while Codex works (`app/font/MultitaskTmuxCodex.ttf`, `MultitaskTmuxSpin.ttf`, `MT_SPIN`; with `ChatGPT` in a tab 80+ columns wide). Without that font: `>_` black on white (`>_ ChatGPT` when wide) | near black `#131619`, neutral text `#ececec` | `Codex` in white | `>_n` |
 | Shell | nothing | your Terminal colours | as before | nothing |
 
 - **Alerts always win.** Fill replaces the tab colours until you have seen the alert; outline and blink use the borders, which the look never touches; the state badge keeps its place right after the tab's label.
@@ -189,6 +189,7 @@ Writing one: `t_tabs` makes a light board (real panes, sizes, options, keys and 
 | `view.py` | file viewer: local on-demand server, one window per file that follows its tab, feedback typed into the tab that opened it (`state/view/`) |
 | `app/viewer/` | native viewer shell (AppKit + WebKit, `build.sh`): floating panels over the terminal, full screen included |
 | `codex-hook.py`, `codex_usage.py` | native Codex lifecycle hooks and available usage snapshots |
+| `shell.zsh` | sourced by `~/.zshrc`: a `codex` typed by hand in a tab starts through `llm.sh` |
 | `notify.py` | macOS notification when a tab needs you and you are not looking at it |
 | `app/hover/` | the hover helper (`build.sh`): the title-bar icon under the mouse, in the tmux option `@hover` |
 | `app/notifier/` | notifier apps (`build.sh`): post the banners as their own app so the left icon is the board's or the CRM's logo; run click / button commands |

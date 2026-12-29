@@ -494,3 +494,18 @@ test_time_in_the_bar_and_no_status_line() {
   "$ROOT/settings.sh" set layout.status_bar true; BOARD=board "$ROOT/style.sh"
   assert_eq "$(tmux show -v -t board status)" 2 'back with the setting' && assert_has "$(tmux show -v -t board status-right)" "Dictate" 'as it was'
 }
+test_bar_spacing_follows_the_room() {      # wide when there is room, closer when there is not; no tab is lost for a blank row
+  source "$ROOT/mt.zsh"; local t=$'\t' h; local -a k
+  BOARDS=(board board-2) HERE=board USE=(); typeset -gA B_FOLD=() B_GITB=() B_MIN=() B_ROWS=(board "T1${t}%1"$'\n'"T2${t}%2" board-2 "T1${t}%3"$'\n'"T2${t}%4")
+  rows() { mt_rows $1; print -r -- ${(j: :)${(@)ROWS%%\|*}}; }
+  assert_eq "$(rows 14)" 'name blank tab tab blank blank name blank tab tab blank new blank date' 'roomy' &&
+  assert_eq "$(rows 13)" 'name tab tab blank name tab tab blank new blank blank blank date' 'closer' || return 1
+  for h in {10..40}; do k=(${=$(rows $h)}); assert_eq "${#${(@M)k:#tab}}" 4 "every tab is there at height $h" || return 1; done
+}
+test_bar_that_grows_keeps_its_rows() {      # a window that opens makes the bar smaller, then taller: what was above must not come back on top
+  t_setup; trap t_teardown EXIT
+  local sb=$(live SIDEBAR | cut -d' ' -f2)
+  assert_eq "$(tmux display -p -t $sb '#{alternate_on} #{history_size}')" '1 0' 'no history to take rows from' || return 1
+  tmux resize-window -t board -x 202 -y 50; till 5 '[[ $(tmux capture-pane -p -t $sb | head -1) == "⌵ board-1"* ]]'; tmux resize-window -t board -x 202 -y 61
+  assert_has "$(tmux capture-pane -p -t $sb | head -1)" '⌵ board-1' 'the first row is still the first' && assert_not_has "$(tmux capture-pane -p -t $sb | sed -n 2p)" board 'once'
+}

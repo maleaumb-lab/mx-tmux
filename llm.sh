@@ -1,5 +1,6 @@
 #!/bin/zsh
 # llm.sh start <pane> [claude|codex|shell] (omitted: use the default)
+# llm.sh typed codex [arguments]             a Codex typed by hand (shell.zsh): as if started by ▷, so that the board knows its status
 # llm.sh bin <claude|codex>                  full path of that CLI (also used by agent.py)
 D=${0:A:h}
 
@@ -58,7 +59,7 @@ start() {
 }
 
 run_llm() {
-  local llm=$1 launch=$2 bin=$3 pane=$TMUX_PANE
+  local llm=$1 launch=$2 bin=$3 pane=$TMUX_PANE; shift 3
   [[ -n $pane && -n $launch && $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]] || return 1
   local -a args=()
   local st=${MT_STATE:-$HOME/.config/tmux-board/state}
@@ -77,7 +78,7 @@ run_llm() {
       # The CLI queues SessionStart until the first prompt in a fresh tab.
       print -r -- '{"hook_event_name":"SessionStart"}' | "$D/codex-hook.py"
     fi
-    "$bin" "${args[@]}"
+    "$bin" "${args[@]}" "$@"
   } always {
     if [[ $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]]; then
       rm -f "$st/${pane#%}" "$st/${pane#%}.status.json" "$st/${pane#%}.produced"
@@ -87,10 +88,22 @@ run_llm() {
   }
 }
 
+typed() {  # only a conversation in a tab of the board that ▷ does not own yet; anything else (codex exec, login, --help ...) runs as it is
+  local llm=$1 bin a label launch run; shift
+  bin=$(binary "$llm"); [[ $bin == /* && -x $bin ]] || { print -u2 "$llm: command not found"; return 127; }
+  IFS='|' read -r label run <<< "$(tmux display -p -t "${TMUX_PANE:-none}" '#{@label}|#{@llm_run}' 2>/dev/null)"
+  [[ -n $label && -z $run && -t 0 && -t 1 ]] || exec "$bin" "$@"
+  [[ -z $1 || $1 == (-*|*[[:space:]]*|resume|fork) ]] || exec "$bin" "$@"
+  for a in "$@"; do [[ $a == (-h|--help|-V|--version|--remote|--remote=*|exec|e|review|login|logout|mcp|app-server) ]] && exec "$bin" "$@"; done
+  launch=$(uuidgen) && tmux set -p -t "$TMUX_PANE" @llm_run "$launch" || exec "$bin" "$@"
+  run_llm "$llm" "$launch" "$bin" "$@"
+}
+
 setopt extendedglob
 case $1 in
   start) start "$2" "$3" ;;
   run) run_llm "$2" "$3" "$4" ;;
+  typed) shift; typed "$@" ;;
   bin) binary "$2" ;;
   *) print -u2 'usage: llm.sh start <pane> [claude|codex|shell]'; exit 2 ;;
 esac

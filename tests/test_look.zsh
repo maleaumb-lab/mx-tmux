@@ -187,3 +187,74 @@ test_mascot_face_per_state() {
   done
   t_teardown; rm -f $f; return $rc
 }
+
+# Codex wears its logo, always the same one, in the colour of what the tab does, in the bar and in the title
+test_codex_logo_colour_per_state() {
+  export MT_CODEX_FONT=$ROOT/app/font/MultitaskTmuxCodex.ttf; t_setup; trap t_teardown EXIT
+  local a=$(pid_of T1) sb=$(live SIDEBAR | cut -d' ' -f2) logo=$'\U10CA90\U10CA91\U10CA92' k st ack bar t want tw
+  local fmt=$(tmux show -v -t board pane-border-format)
+  tmux set -p -t $a @llm codex \; set -p -t $a @llm_run 1
+  for k in working:0 input:0 review:0 review:1 ready:0; do
+    st=${k%:*} ack=${k#*:} want='38;5;255m' tw=colour255
+    case $k in input:0) want='38;2;255;59;48m' tw='#ff3b30' ;; review:0) want='38;2;77;159;255m' tw='#4d9fff' ;; esac
+    print -rn -- "$st|$EPOCHSECONDS|" > $MT_STATE/${a#%}
+    tmux set -p -t $a @state $st \; set -p -t $a @ack $ack \; send-keys -t $sb r
+    till 5 'bar=$(tmux capture-pane -p -e -t $sb | grep " T1\|mT1" | head -1); [[ $bar == *$want$logo* ]]'; t=$(tmux display -p -t $a "$fmt")
+    assert_has "$bar" "$want$logo" "bar: $k" && assert_has "$t" "#[fg=$tw]" "title: $k" && assert_has "$t" "$logo" "title: $k" && assert_not_has "$t" 'bg=colour255' "no box" || return 1
+    [[ $tw == colour255 ]] && { assert_not_has "$t" "#[fg=#ff3b30]$logo" "title: $k not red" && assert_not_has "$t" "#[fg=#4d9fff]$logo" "title: $k not blue" || return 1; }
+  done; true
+}
+test_bar_notices_a_new_font() {      # the board was already open when the font was installed
+  t_env; export MT_CODEX_FONT=$TMUX_TMPDIR/codex.ttf; t_board board 4; trap t_teardown EXIT
+  local a=$(pid_of T1) sb=$(live SIDEBAR | cut -d' ' -f2)
+  tmux set -p -t $a @llm codex \; set -p -t $a @llm_run 1 \; send-keys -t $sb r
+  till 5 '[[ $(tmux capture-pane -p -t $sb) == *">_"* ]]'; assert_has "$(tmux capture-pane -p -t $sb)" '>_' 'without the font' || return 1
+  : > $MT_CODEX_FONT; till 8 '[[ $(tmux capture-pane -p -t $sb) == *$'"'\U10CA90'"'* ]]'
+  assert_has "$(tmux capture-pane -p -t $sb)" $'\U10CA90\U10CA91\U10CA92' 'installed: the logo'
+}
+# the logo turns while Codex works, in the bar and in its title, next to a Claude that walks; a Codex that does not work keeps still
+test_codex_logo_turns_at_work() {
+  export MT_CODEX_FONT=$ROOT/app/font/MultitaskTmuxCodex.ttf MT_SPIN_FONT=$ROOT/app/font/MultitaskTmuxSpin.ttf
+  local f=$(mktemp); MT_FACES=$f t_setup; trap "t_teardown; rm -f $f" EXIT
+  source "$ROOT/mt.zsh"
+  local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T4) sb=$(live SIDEBAR | cut -d' ' -f2) i k s t seen="" fmt=$(tmux show -v -t board pane-border-format)
+  for i in "${a}:codex:working" "${b}:codex:review" "${c}:claude:working"; do
+    tmux set -p -t ${i%%:*} @llm ${${i#*:}%:*} \; set -p -t ${i%%:*} @llm_run 1 \; set -p -t ${i%%:*} @state ${i##*:}
+  done; tmux send-keys -t $sb r
+  for i in {1..80}; do
+    s=$(tmux capture-pane -p -t $sb); t=$(tmux display -p -t $a "$fmt")
+    for k in 2 3 4; do
+      [[ $(grep ' T1' <<< $s) == *$MT_SPIN[k]* ]] && seen+=" bar$k"; [[ $t == *$MT_SPIN[k]* ]] && seen+=" title$k"
+      [[ $(grep ' T3' <<< $s)$(tmux display -p -t $b "$fmt") == *$MT_SPIN[k]* ]] && seen+=" other"
+    done
+    [[ $(tmux display -p -t $c "$fmt") == *$'\U10CA86\U10CA87\U10CA88'* ]] && seen+=" claude"
+    for k in {bar,title}{2,3,4} claude; do [[ $seen == *$k* || $k == claude && -z $MT_ANIM ]] || continue 2; done; break
+  done
+  for k in {bar,title}{2,3,4}; do assert_has "$seen" $k "at work: $k" || return 1; done
+  (( ! $#MT_ANIM )) || assert_has "$seen" claude 'Claude walks as before' || return 1
+  assert_not_has "$seen" other 'in review: still' || return 1
+  tmux set -p -t $a @state ready \; send-keys -t $sb r; till 5 '[[ $(tmux capture-pane -p -t $sb | grep " T1") == *$MT_LOOK[codex.mark]* && $(tmux display -p -t $a "$fmt") == *$MT_LOOK[codex.mark]* ]]'
+  assert_has "$(tmux capture-pane -p -t $sb | grep ' T1')" "$MT_LOOK[codex.mark]" 'done: upright again'
+}
+
+# the bar draws the mascot smaller, still and at work; the title keeps the large one
+test_mascot_is_small_in_the_bar_only() {
+  export MT_SMALL_FONT=$ROOT/app/font/MultitaskTmuxSmall.ttf
+  local f=$(mktemp); MT_FACES=$f t_setup; trap "t_teardown; rm -f $f" EXIT
+  source "$ROOT/mt.zsh"; (( $#MT_FACE )) || { skip 'the mascot font is not on this Mac'; return 77; }
+  local a=$(pid_of T1) sb=$(live SIDEBAR | cut -d' ' -f2) fmt=$(tmux show -v -t board pane-border-format) k s t big seen=""
+  for k in ${${MT_ANIM%:*}} ${${MT_WHISTLE%:*}} $MT_FACE; do [[ -n $MT_SMALL[$k] ]] || { print "    a face has no small one"; return 1; }; done
+  tmux set -p -t $a @llm claude \; set -p -t $a @llm_run 1
+  for k in input review ready; do
+    tmux set -p -t $a @state $k \; send-keys -t $sb r; big=$MT_FACE[$k]
+    till 5 '[[ $(tmux capture-pane -p -t $sb) == *$MT_SMALL[$big]* ]]'
+    s=$(tmux capture-pane -p -t $sb | grep ' T1'); t=$(tmux display -p -t $a "$fmt")
+    assert_has "$s" "$MT_SMALL[$big]" "bar: $k" && assert_has "$t" "$big" "title: $k" && assert_not_has "$t" "$MT_SMALL[$big]" "title: $k not small" || return 1
+  done
+  tmux set -p -t $a @state working \; send-keys -t $sb r
+  local left=$'\U10CA7D\U10CA7E\U10CA7F'; for k in {1..60}; do
+    [[ $(tmux capture-pane -p -t $sb) == *$MT_SMALL[$left]* ]] && seen+=" bar"; [[ $(tmux display -p -t $a "$fmt") == *$left* ]] && seen+=" title"
+    [[ $seen == *bar* && $seen == *title* ]] && break; sleep 0.08
+  done
+  assert_has "$seen" bar 'walks in the bar, small' && assert_has "$seen" title 'and in the title, large'
+}
