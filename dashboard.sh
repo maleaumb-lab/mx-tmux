@@ -96,7 +96,7 @@ machine() {
   MACH="CPU ${cpu:-?}%${gpu:+ · GPU ${gpu}%} · Load ${load} · Batt ${batt}"
 }
 totals() {   # tabs per model (Claude and ChatGPT always, the others when there are any), tabs at work
-  local m; REPLY="${G}all boards${N}"
+  local m; REPLY="${G}boards${N}"
   for m in $MT_LLMS; do [[ $m == (claude|codex) || -n $TN[$m] ]] && REPLY+=" ${PC[$m]}${MT_LOOK[$m.mark]}${TN[$m]:-0}${N}"; done
   REPLY+=" ${GRN}●${tw}${N}"
 }

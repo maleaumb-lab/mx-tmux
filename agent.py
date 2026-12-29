@@ -66,9 +66,10 @@ def read_meta(aid):
 
 def write_meta(meta):
     path = os.path.join(run_dir(meta["id"]), "meta.json")
-    with open(path + ".tmp", "w") as f:
+    tmp = f"{path}.{os.getpid()}"      # its own name: the helper and the one who waits for it can write at the same moment
+    with open(tmp, "w") as f:
         json.dump(meta, f, indent=1)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def tmux(*args, socket=None):
@@ -338,6 +339,9 @@ def cmd_wait(argv):
         return 2
     while True:
         meta = read_meta(meta["id"])
+        if not meta:
+            print("agent: the helper's files are gone", file=sys.stderr)
+            return 1
         if meta["status"] != "running":
             break
         if not alive(meta):                         # the session died without a result

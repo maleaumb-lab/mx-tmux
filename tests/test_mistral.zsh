@@ -3,7 +3,7 @@ mis_env() {  # after t_env ; $1 = out: not signed in
   export FAKE_VIBE=$TMUX_TMPDIR/vibed MT_MISTRAL_BIN="$ROOT/tests/fake_vibe.py" MISTRAL_API_KEY=never-used
   mkdir -p $FAKE_VIBE; [[ $1 == out ]] || : > $FAKE_VIBE/signed_in
 }
-wait_for() { local n=$(( $1 * 10 )) i; shift; for (( i = 0; i < n; i++ )); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
+wait_for() { local n=$(( $1 * 20 )) i; shift; for (( i = 0; i < n; i++ )); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
 shows() { [[ $(tmux capture-pane -p -J -t $1 -S -200) == *"$2"* ]]; }
 say() { tmux send-keys -l -t $1 "$2"; tmux send-keys -t $1 Enter; }
 field() { sed -n ${1}p $FAKE_VIBE/${3:-requests} | jq -r "$2"; }

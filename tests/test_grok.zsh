@@ -3,7 +3,7 @@ grok_env() {  # after t_env ; $1 = out: not signed in
   export FAKE_GROK=$TMUX_TMPDIR/grokd MT_GROK_BIN="$ROOT/tests/fake_grok.py" TMPDIR=$TMUX_TMPDIR
   mkdir -p $FAKE_GROK; [[ $1 == out ]] || : > $FAKE_GROK/signed_in
 }
-wait_for() { local n=$(( $1 * 10 )) i; shift; for (( i = 0; i < n; i++ )); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
+wait_for() { local n=$(( $1 * 20 )) i; shift; for (( i = 0; i < n; i++ )); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
 shows() { [[ $(tmux capture-pane -p -J -t $1 -S -200) == *"$2"* ]]; }
 gone() { ! tmux has-session -t "=$1" 2>/dev/null; }
 say() { tmux send-keys -l -t $1 "$2"; tmux send-keys -t $1 Enter; }

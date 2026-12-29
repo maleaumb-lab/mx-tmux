@@ -225,7 +225,7 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
         k=$(( NC ? NC + 3 : 2 )); x=$SW; (( NC == 0 && W >= 18 )) && { k=8; (( SW -= 6 )); }
         (( SW = SW > 3 ? SW - 3 : 0 ))
         mark; status "$st" $seen; bg=$ST_BG; fit "$nm" $k; nm=$REPLY
-        fit "$ST_T" $SW; out+="${bg}  ${mc}${(mr:3:)mk}${N}${bg} ${nm}  ${ST_C}${REPLY}${N}"
+        fit "$ST_T" $SW; out+="${bg}  ${mc}${(r:3:)mk}${N}${bg} ${nm}  ${ST_C}${REPLY}${N}"
         SW=$x; ARROW[$y]=$bg; arrow $y "$bg"; out+=$REPLY; MAP+="$y|min|${row##*|}|$(( W - 3 ))"$'\n' ;;
       tab)
         IFS=$'\t' read -r lab id llm st seen sel nm <<< "${R[${row##*|}]}"
@@ -234,7 +234,7 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
         [[ $s == $HERE && $sel == 1 ]] && name=$'\e[1m'      # the selected tab
         (( NC )) && { fit "$nm" $NC; nm=" $REPLY"; } || nm=""
         fit "$ST_T" $SW
-        out+="${bg}  ${mc}${(mr:3:)mk}${N}${bg} ${name}${(r:2:)lab}${nm}${N}${bg}  ${ST_C}${REPLY}${N}" ;;
+        out+="${bg}  ${mc}${(r:3:)mk}${N}${bg} ${name}${(r:2:)lab}${nm}${N}${bg}  ${ST_C}${REPLY}${N}" ;;
       git)    # branch ●changed ↑ahead ↓behind +other repositories #pull request
         IFS='|' read -r gts gb gd ga gh gm gpr gslow <<< "${B_GIT[$s]}"
         suf=""; csuf=""

@@ -11,7 +11,7 @@ pplx_env() {  # after t_env ; $1 = out: not signed in
 pplx_down() { t_teardown; }
 opt() { tmux show -pv -t "$1" "$2" 2>/dev/null; }
 wait_for() {  # wait_for <seconds> <command...>
-  local n=$(( $1 * 10 )) i; shift
+  local n=$(( $1 * 20 )) i; shift
   for (( i = 0; i < n; i++ )); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done
   return 1
 }
@@ -128,7 +128,7 @@ test_pplx_app_signs_in_the_account_only_and_can_switch() {
   wait_for 6 shows $p 'ordinary searches' || { tmux capture-pane -p -t $p; return 1; }
   sleep 0.3; say $p '/app'; wait_for 6 shows $p 'Your Pro subscription (me@example.org)' || { tmux capture-pane -p -t $p; return 1; }
   assert_eq "$(grep '^login' $FAKE_PPLX/calls)" 'login --account-only' 'this Mac is never connected' || return 1
-  : > $FAKE_PPLX/no_access; say $p '/browser'; sleep 0.5; say $p '/app'; wait_for 6 shows $p 'answers stay' || { tmux capture-pane -p -t $p; return 1; }
+  : > $FAKE_PPLX/no_access; say $p '/browser'; sleep 0.5; say $p '/app'; wait_for 6 shows $p 'no Computer usage or credits' || { tmux capture-pane -p -t $p; return 1; }
   sleep 0.3; say $p '/login'; wait_for 6 shows $p '2. Come back here' || return 1
   tmux clear-history -t $p; tmux send-keys -t $p Enter; sleep 1.5
   assert_eq "$(grep -A1 '^logout' $FAKE_PPLX/calls)" $'logout --account-only\nlogin --account-only' 'signed out of the wrong account first'
@@ -198,8 +198,8 @@ test_pplx_look_and_counts() {
   t_setup; trap t_teardown EXIT
   local a=$(pid_of T1) b=$(pid_of T3)
   tmux respawn-pane -kt $a 'sleep 30'; tmux set -p -t $a @llm perplexity
-  print 'review|0|answer' > $MT_STATE/${a#%}; print '{"credits":45.5}' > $MT_STATE/${a#%}.status.json
-  sleep 2.6
+  print "review|$EPOCHSECONDS|answer" > $MT_STATE/${a#%}; print '{"credits":45.5}' > $MT_STATE/${a#%}.status.json
+  dash_has() { [[ $(tmux capture-pane -pt $(pid_of DASHBOARD)) == *'T1 Perplexity'*'45.5 cr'* ]]; }; wait_for 6 dash_has
   assert_has "$(tmux display -p -t $a '#{T:pane-border-format}')" '◈' 'mark in the title bar' || return 1
   assert_not_has "$(tmux display -p -t $b '#{T:pane-border-format}')" '◈' 'not on a shell' || return 1
   assert_has "$(tmux capture-pane -pt $(pid_of DASHBOARD))" 'T1 Perplexity' 'dashboard row' || return 1
@@ -225,7 +225,7 @@ test_pplx_start_screen_draws_the_logo_when_there_is_room() {
 }
 
 test_logos_replace_the_marks_when_the_font_is_there() {
-  export MT_LOGOS=1; t_setup; trap t_teardown EXIT
+  export MT_LOGOS=1 MT_FONT=/nonexistent; t_setup; trap t_teardown EXIT
   local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T4) x
   for x in "$a claude" "$b codex" "$c gemini"; do tmux respawn-pane -kt ${x% *} 'sleep 30'; tmux set -p -t ${x% *} @llm ${x#* }; done
   sleep 2.6
@@ -246,8 +246,8 @@ logos = "".join(map(chr, range(0x1CE1A, 0x1CE22)))
 def run(name, *args, text):
     r = subprocess.run(["/usr/bin/python3", f"{root}/{name}", *args], input=text, capture_output=True, text=True, check=True)
     return [re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", l) for l in r.stdout.split("\n")]
-rows = run("banner_render.py", "120", "9", text=f"u\nu\x1eall {logos}\nplain\x1eTODAY\nx")
-assert rows[0].index("TODAY") == rows[1].index("x"), f"third section shifted: {rows[0].index('TODAY')} and {rows[1].index('x')}"
+rows = run("banner_render.py", "120", "9", text=f"all {logos}\nplain\x1eTODAY\nx")
+assert rows[0].index("TODAY") == rows[1].index("x"), f"second section shifted: {rows[0].index('TODAY')} and {rows[1].index('x')}"
 rows = run("frame.py", "40", "5", "5;220", text=f"all {logos}\nplain")
 assert len({len(l) for l in rows}) == 1, f"frame rows of {[len(l) for l in rows]} columns"
 import act

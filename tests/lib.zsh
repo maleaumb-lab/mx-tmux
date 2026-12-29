@@ -74,4 +74,5 @@ assert_eq() { [[ "$1" == "$2" ]] || { print -r -- "    expected [$2] got [$1] ::
 assert_has() { [[ "$1" == *"$2"* ]] || { print -r -- "    [$2] not found :: $3"; return 1; }; }
 assert_not_has() { [[ "$1" != *"$2"* ]] || { print -r -- "    [$2] unexpectedly found :: $3"; return 1; }; }
 close2() { BOARD=${BOARD:-board} "$ROOT/tabs.sh" close "$1" >/dev/null 2>&1; BOARD=${BOARD:-board} "$ROOT/tabs.sh" close "$1"; }   # ✕ needs two clicks
-CM=$(source "$ROOT/mt.zsh" 2>/dev/null; print -r -- "$MT_LOOK[claude.mark]"); CM=${(mr:3:)CM}      # Claude's mark in a title or a row
+export MT_FONT=${MT_FONT:-$ROOT/app/font/MultitaskTmuxMark.ttf}   # Claude's mascot, whether or not this Mac has its font
+CM=$(MT_LOGOS=${MT_LOGOS:-0}; source "$ROOT/mt.zsh" 2>/dev/null; print -r -- "$MT_LOOK[claude.mark]"); CM=${(r:3:)CM}      # Claude's mark in a title or a row
