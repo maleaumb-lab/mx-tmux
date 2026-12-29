@@ -35,7 +35,7 @@ The app installs under the name **MultitaskTmux**.
 ## Boards bar (left)
 ```
 ⌵ Sales outreach      ✎ ▲ ▼ ✕   the board on screen: in colour, bold; ⌵ folds a board to its name, > opens it (board-1, board-2 ... without a name); ✎ rename, ▲ ▼ move, ✕ close
-  ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, >_ ChatGPT, $ shell; label; its name (✎), else its folder; status
+  ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, the logo of the other AIs, $ shell; label; its name (✎), else its folder; status
   >_  T3        ○ input
   $   T4        ○ shell
 
