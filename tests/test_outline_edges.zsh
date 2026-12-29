@@ -110,5 +110,5 @@ test_colour_stays_after_the_blink() {
   tmux select-pane -t $a; A apply; assert_eq "$(look $c)" "$R|colour160" 'left unanswered: all red again' || return 1
   tmux set -p -t $c @state working; A apply; assert_eq "$(look $c)" '|' 'answered: gone' || return 1
   tmux set -p -t $c @state input \; set -p -t $c @ack 0; A apply; A dismiss $c; assert_eq "$(look $c)|$(pv $c @state)" '||review' 'dismissed' || return 1
-  assert_has "$(tmux list-keys -T root MouseDown1Control6)" 'dismiss' 'by a click on the hand'
+  assert_has "$(tmux list-keys -T root MouseDown1Control9)" 'dismiss' 'by a click on the hand'
 }

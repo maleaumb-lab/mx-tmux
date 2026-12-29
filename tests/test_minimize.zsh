@@ -61,11 +61,12 @@ test_title_bar_buttons() {
   t_setup; trap t_teardown EXIT
   BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null      # T1 can now close: every button shows
   local f=$(tmux display -p -t $(pid_of T1) '#{E:pane-border-format}') sym i prev=0
-  for sym in '✎' ' + ' ' − ' ' ⇱ ' ' ✕ '; do
+  for sym in '◉' '⌃' '⌄' '✎' ' + ' ' − ' ' ⇱ ' ' ✕ '; do
     i=${f[(i)$sym]}; (( i <= $#f && i > prev )) || { print "    [$sym] missing or out of order"; return 1; }; prev=$i
   done
   assert_not_has "$f" "○ working" 'the status is in the boards bar' || return 1
-  assert_has "$(tmux list-keys -T root MouseDown1Control4)" "tabs.sh' minimize" minimize-binding
+  assert_has "$(tmux list-keys -T root MouseDown1Control5)" "tabs.sh' minimize" minimize-binding && assert_has "$(tmux list-keys -T root MouseDown1Control4)" "tabs.sh' detach" own-board &&
+    assert_has "$(tmux list-keys -T root MouseDown1Control6)" "move.sh' U" up && assert_has "$(tmux list-keys -T root MouseDown1Control7)" "move.sh' D" down
 }
 
 # a restored tab is always the last one, the others keep their order; while minimized its row has its name, face and status, no number

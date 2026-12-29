@@ -34,7 +34,7 @@ The app installs under the name **MultitaskTmux**.
 
 ## Boards bar (left)
 ```
-⌵ Sales outreach      ✎ ▲ ▼ ✕   the board on screen: in colour, bold; ⌵ folds a board to its name, > opens it (board-1, board-2 ... without a name); ✎ rename, ▲ ▼ move, ✕ close
+⌵ 1 Sales outreach    ✎ ▲ ▼ ✕   the board on screen: in colour, bold; its number (Ctrl-b 1..9); ⌵ folds a board to its name, > opens it (board-1, board-2 ... without a name); ✎ rename, ▲ ▼ move, ✕ close
   ▟█▙ T1 Audit  ○ working        one row per tab: Claude's mascot, the logo of the other AIs, $ shell; label; its name (✎), else its folder; status
   >_  T3        ○ input
   $   T4        ○ shell
@@ -43,16 +43,15 @@ The app installs under the name **MultitaskTmux**.
   ▟█▙ Import    ○ review   ↗     click ↗: back on the board, as the last tab
    git: main ●3 ↑2 ↓1 +1         branch, changed files, ahead / behind, other repositories, pull request
 
- CRM dev                     ✕
+⌵ 2 CRM dev                 ✕
   ▟█▙ T1        ○ review
 
  + New board
 
- ──── 17:12 Mon 28 Dec ────
- usage limits, CPU, GPU, battery (always at the bottom)
+ usage limits, CPU, GPU, battery (at the bottom, only while the dashboard is hidden)
 ```
 - **⚙ Settings** is in the title of the bar.
-- **No status line** under the tabs: the time is in the bar. `settings.sh set layout.status_bar true` + `settings.sh apply` brings it back (key hints, 🎙 Dictate, board name, time). MOVE / RESIZE still shows in the thin row below the tabs.
+- **Status line** under the tabs: key hints, 🎙 Dictate, board name, time. `settings.sh set layout.status_bar false` + `settings.sh apply` hides it; the time is then in the bar, and MOVE / RESIZE still shows in the thin row below the tabs.
 - **Dashboard hidden**: `settings.sh height 0` (or `Ctrl-b G` > Layout). In the banner layout the tabs then use the whole height; the dashboard goes on in a background window (usage, labels, alerts) and draws nothing. `settings.sh height 4` (or 10 / 12 / 14) brings it back. Not in the bar: your panels (`Ctrl-b C` shows them), helper rows, and the show / hide button of a hand-over note.
 - **Status of a tab**: `○ working` · `○ input` (needs you) · `○ review` (finished, not seen yet) · `○ ready` · `○ shell` · `○ idle 2d` (nothing for more than 24 h). Minimized tabs are in their own section below. **Click a tab's row** to go to that tab.
 - **Too many rows for the window**: rows fold in steps: blank lines, git lines, the tabs of the other boards (a line of counts instead), usage, and last the tabs of the board on screen.
@@ -68,9 +67,9 @@ The app installs under the name **MultitaskTmux**.
 - **Idle time**: a tab in review, ready, or a plain shell that has not moved for more than 24 h shows `idle 1d 3h` on the dashboard instead of `✔ seen 27h` / `○ ready` / `○ shell`.
 - `ws.sh switch <board> | new [dir] | close <board> | list | adopt` from a terminal. `ws.sh adopt` (run by `board` too) converts boards created before the bar existed: it adds the column, keeps one dashboard and one CRM box, replaces the others by placeholders. No terminal is closed or restarted; running it twice changes nothing. Only a CRM box that `board` started is taken over: a tab where you typed `crmdash -w` yourself stays a normal tab. A zoomed tab is unzoomed.
 - `Ctrl-b C` (Shift-C): panels box pop-up. `crmdash` / `crmdash -w` outside tmux.
-- **Title bar icons** (click): `+` add a terminal on that side, in the cell next to the centre row (max 8; from the middle column it goes to the side with fewer) · `−` minimize: the tab leaves the grid (same rule as `✕`: the minimum grid stays) and keeps running in the hidden session `mt-min`; the boards bar lists it in a section **minimized** under its board, by name (its folder without one), with its face and status; a click on its `↗` (only there) puts it back as the **last** tab and shows that board; a notification of a minimized tab restores it too; closing a board closes its minimized tabs · `⇱` pop-out (or `Ctrl-b v`): the real session floats over the board at ~92% size so Claude redraws wide tables and diagrams; a placeholder holds its cell; click `⇱` again to put it back · `✕` close (asks first if something runs; the middle column and single side columns cannot close). Moving a tab to its own new board has no button any more: `tabs.sh detach <pane>`. **Moving a tab**: drag its title onto another tab, or `Ctrl-b m` and the arrows. **Hover**: every icon has its colour; the one under the mouse gets a lighter box. tmux cannot see the mouse move, a small helper does (`app/hover/build.sh`; it reads only the position of the pointer, needs no permission, and ends with the boards bar); without it there is no hover.
-- Floating panes (`Ctrl-b *`, tmux 3.8) are ignored by the grid; their title bar shows `⇱` and `✕` (no `+`, no `−`).
-- **Tab buttons** (title bar, in this order): `▷` start · `✎` rename · `+` new tab · `−` minimize · `⇱` pop-out · `✕` close. **✕ needs two clicks**: the first shows a red "✕ Close?" label for 3 s, a second click confirms (closing can't be undone). The dashboard shows a legend of the buttons (tmux can't show hover tooltips).
+- **Title bar icons** (click): `+` add a terminal on that side, in the cell next to the centre row (max 8; from the middle column it goes to the side with fewer) · `−` minimize: the tab leaves the grid (same rule as `✕`: the minimum grid stays) and keeps running in the hidden session `mt-min`; the boards bar lists it in a section **minimized** under its board, by name (its folder without one), with its face and status; a click on its `↗` (only there) puts it back as the **last** tab and shows that board; a notification of a minimized tab restores it too; closing a board closes its minimized tabs · `◉` pop-out (or `Ctrl-b v`): the real session floats over the board at ~92% size so Claude redraws wide tables and diagrams; a placeholder holds its cell; click `⇱` again to put it back · `✕` close (asks first if something runs; the middle column and single side columns cannot close). Moving a tab to its own new board has no button any more: `tabs.sh detach <pane>`. **Moving a tab**: drag its title onto another tab, or `Ctrl-b m` and the arrows. **Hover**: every icon has its colour; the one under the mouse gets a lighter box. tmux cannot see the mouse move, a small helper does (`app/hover/build.sh`; it reads only the position of the pointer, needs no permission, and ends with the boards bar); without it there is no hover.
+- Floating panes (`Ctrl-b *`, tmux 3.8) are ignored by the grid; their title bar shows `◉` and `✕` (no `+`, no `−`).
+- **Tab buttons** (title bar, in this order): `◉` pop-out · `⌃⌄` move up/down · `▷` start · `✎` rename · `+` new tab · `−` minimize · `⇱` open as a new board · `✕` close. **⇱ and ✕ need two clicks**: the first shows a "⇱ New board?" / "✕ Close?" label for 3 s, a second click confirms (closing can't be undone). The dashboard shows a legend of the buttons (tmux can't show hover tooltips).
 - **✎ Rename**: a small box opens; type a name and Enter (Esc cancels). **✳** in the box (click or Tab) asks Claude Haiku for a 2-4 word name from that tab's Claude conversation and applies it (one small Haiku call per click; nothing runs on its own). The dashboard's `✎ Rename` names the whole board (shown in the header, status bar and Terminal window title).
 - **Drag and drop**: grab a tab by its title row (title and the line next to it), release on another tab: they swap. The dashboard never moves. Drags on other borders still resize.
 - **Right-click a name** to rename it: a tab's title bar, a board in the boards bar, or the board's name in the dashboard's title bar and at the right end of the status bar. It opens the same box as ✎. Right-click inside a tab still opens its hand-over note.
@@ -100,7 +99,7 @@ The centre-top box (and the banner's third column) shows up to **3 panels**. Eac
 Click **⚙ Settings** (or `Ctrl-b S`) to open the **MultitaskTmux Settings** window: sidebar Colours · Alerts · Notifications · Layout · Sessions · App icon, with a live mock tab that previews every choice (hover a swatch to preview, click to apply; alerts animate; icons show the real images). The old text menu is on `Ctrl-b G`. The window is a thin SwiftUI front-end (`app/settings/`, built by `app/settings/build.sh` with the Command Line Tools) that only calls the scripts; every choice applies at once to every board and is saved in `~/.config/multitasktmux/settings.json` (outside the repo, so `git pull` never resets it; defaults in `defaults.json`).
 - **Colours**: highlight, focused/other title text, input / review / working badges. 12 swatches or **Custom…** (`colourN`, `#rrggbb` or a colour name).
 - **Action alerts**: on/off; presets All / Badge only (default) / None; per state (input, review): badge, fill (tinted background), outline, blink. Clicking into a tab acknowledges it: fill/outline/blink stop; a review's badge also disappears ("✔ seen" on the dashboard) until Claude produces something new; an input keeps its badge until answered.
-- **Layout**: Grid (dashboard in the centre, 4-8 terminals) or Banner (up to 3 terminal columns, stackable, dashboard full width at the bottom: what waits for a click | your panels; tabs and usage are in the boards bar). Banner height 0 (hidden) / 4 (slim: one line, for when you have no panels) / 10 / 12 / 14 rows; `settings.sh height <n>`. Switching never kills or restarts a terminal.
+- **Layout**: Grid (dashboard in the centre, 4-8 terminals) or Banner (up to 3 terminal columns, stackable, dashboard full width at the bottom: usage | control board | your panels). Banner height 0 (hidden) / 4 (slim: one line, for when you have no panels) / 10 / 12 / 14 rows; `settings.sh height <n>`. Switching never kills or restarts a terminal.
 - **Sessions** lets you choose Claude Code, Codex, or Shell as the default for new terminal tabs.
 - **App icon**: Current or options 1-10 (default 10), installed on the app, Dock and Desktop alias.
 - **Reset to defaults**.

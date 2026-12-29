@@ -22,7 +22,7 @@ usage_block() {
   (( ${l7%.*} >= 0 )) && out+=" Claude week $(hbar $l7) ${(l:3:)${l7%.*}}% ${G}(resets in $(left $r7))${N}\n"
   print -rn -- "$out"
 }
-usage_bar() {  # state/usage.bar: usage and machine, for the bottom of the boards bar (sidebar.sh starts no process for them)
+usage_bar() {  # state/usage.bar: usage and machine, for the bottom of the boards bar while the dashboard is hidden (sidebar.sh starts no process for them)
   local out="" l5 r5 l7 r7 a b c d
   [[ -f $SD/usage.json ]] && read -r l5 r5 l7 r7 <<< "$(jq -r '[.rate_limits.five_hour.used_percentage // -1, .rate_limits.five_hour.resets_at // 0, .rate_limits.seven_day.used_percentage // -1, .rate_limits.seven_day.resets_at // 0] | map(floor) | @tsv' "$SD/usage.json" 2>/dev/null)"
   [[ $l5 == <-> ]] && out+="lim|Claude 5h|$l5|$r5"$'\n'
@@ -32,6 +32,7 @@ usage_bar() {  # state/usage.bar: usage and machine, for the bottom of the board
     out+="lim|Codex 5h|$a|$b"$'\n'"lim|Codex week|$c|$d"$'\n'
   fi
   [[ -n $MACH ]] && out+=$MKV
+  [[ $shown == 1 ]] && out=""      # the dashboard shows them itself
   [[ $out == "$lastuse" ]] || { print -rn -- "$out" >| "$SD/usage.bar.tmp" && mv -f "$SD/usage.bar.tmp" "$SD/usage.bar" && lastuse=$out; } 2>/dev/null
 }
 codex_limits() {   # "<5h percent> <reset> <week percent> <reset>", -1 0 when unknown: the newest Codex status file that has each limit
@@ -54,7 +55,7 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
              # wraps at " · " so no label is cut by the frame, and is cut to the rows left so the frame is never lost for it
   local w=$1 room=${2:-99} line it head grp n=0 plain; local -a items out
   local -a groups=(
-    "Click in a tab's title bar:|▷ start Claude / ChatGPT / another AI|✎ rename|+ new tab|− minimize (back: click it in the boards bar)|⇱ pop out|✕ close (click twice)"
+    "Click in a tab's title bar:|◉ float tab|⌃⌄ move|▷ start Claude / ChatGPT / another AI|✎ rename|+ new tab|− minimize (back: ↗ in the boards bar)|⇱ own board|✕ close|⇱ ✕ click twice"
     "Press Ctrl-b, then:|z zoom|d leave (boards stay)|1-9 board n|C panels box|G settings|L model look"
     "Type in a shell:|board add|board rm|board (come back)"
   )
@@ -77,7 +78,7 @@ typeset -A PC TN   # per model: its colour, its tabs on every board
 colours() {  # one settings read for every colour, and only again when the settings change
   local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.input colours.review colours.working colours.highlight actions.enabled llm_look.enabled)}")
   ACT_ON=$v[5]   # the "✓ allow" / "▶ run" buttons (act.py)
-  IN=$'\e[1;38;5;231m'; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
+  IN=$'\e[48;'"$(mt_sgr "$v[1]" '5;160');38;5;231;1m"; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
   GRN=$'\e[38;'"$(mt_sgr "$v[3]" '5;41')m"; HL=$(mt_sgr "$v[4]" '5;220')
   PC=()   # model look: the provider word of a row in its product's colour
   local m; [[ $v[6] == true ]] && for m in $MT_LLMS; do PC[$m]=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[$m.acc]" '5;255')m"; done; true
@@ -111,7 +112,7 @@ while true; do
   # hidden (settings.sh height 0): this pane sits in a window of its own; it keeps feeding the bar, the labels and the alerts, and draws nothing
   [[ $shown == 1 ]] || wl=$(tmux display -p -t "=$S:" '#{window_layout}' 2>/dev/null)
   [[ -n $MT_TICK_LOG ]] && print -r -- "tick $EPOCHSECONDS $S" >> "$MT_TICK_LOG"   # tests only
-  rows=""; extra=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; TN=(); tw=0; titles=""
+  rows=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; TN=(); tw=0; titles=""
   while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow ttl; do
     if [[ $ses == board* ]]; then
       titles+="$id${ttl#* }"$'\n'
@@ -183,7 +184,7 @@ while true; do
       elif [[ -n $provider ]]; then line="${G}○ starting${N}"
       else line="${G}○ ${cmd}${N}"; fi
     fi
-    [[ -n $ving ]] && line="${line} ${Y}⇱${N}"
+    [[ -n $ving ]] && line="${line} ${Y}◉${N}"
     if [[ -n $provider ]]; then
       rows+=" $mark ${B}${lab}${N} ${pcol}${provider}${N} ${line} ${G}${local_context:+$local_context }${dir:t}${N}\n"
     else
@@ -191,12 +192,11 @@ while true; do
     fi
     if [[ -n $under ]]; then      # its own row: the tab's line, with its button
       rows+="      ${under}\n"
-      [[ $under == *(✓ allow|▶ run)* ]] && extra+=" ${under}\n"
     fi
     under=""
     if [[ $nflag == 1 && -r $SD/${id#%}.note ]]; then   # this tab has a hand-over note: one show / hide button for its card (note.sh toggle)
       [[ $nshow == 1 ]] && under=shown || under=hidden
-      rows+="      ${B}${lab}${N} ${NBTN} 📝 Note: $under ${N}\n"; extra+=" ${B}${lab}${N} ${NBTN} 📝 Note: $under ${N}\n"; under=""
+      rows+="      ${B}${lab}${N} ${NBTN} 📝 Note: $under ${N}\n"; under=""
       dmap+="$lab|$id|NOTE"$'\n'
     fi
   done < <(tmux list-panes -a -F '#{@label}|#{pane_id}|#{pane_current_command}|#{pane_current_path}|#{pane_active}|#{@ack}|#{@view_of}|#{@viewing}|#{@llm}|#{session_name}|#{window_active}|#{@state}|#{session_activity}|#{@slot}|#{@shared}|#{pane_floating_flag}|#{pane_tty}|#{@note_flag}|#{@note_show}|#{pane_title}' 2>/dev/null | sort -V)
@@ -208,21 +208,22 @@ while true; do
   recent=($SD/agents/*(Nmh-2) $SD/agents/*/*(Nmh-2))
   (( $#recent )) && [[ -n $MT_TICK_LOG ]] && print -r -- "agents" >> "$MT_TICK_LOG"
   helpers=""; (( $#recent )) && helpers=$(/usr/bin/python3 -I "$R/agent.py" rows "$SOCK" 2>/dev/null | sed 's/$/\\n/' | tr -d '\n')
-  rows+=$helpers extra+=$helpers
+  rows+=$helpers
   machine; usage_bar
   [[ $dmap == "$lastmap" ]] || { print -rn -- "$dmap" >| "$SD/dash.map" 2>/dev/null && lastmap=$dmap; }   # what a click on a button means (act.py dash)
   tn=${tn//\\/∖}   # display only: %b would read a backslash as an escape
   if [[ $shown != 1 ]]; then :
   elif [[ $layout == banner ]]; then
-    # tabs, usage and machine are in the boards bar: here only what it has no room for (every tab's button, note cards, helpers)
+    totals
+    ub=" ${B}Usage${N}  ${G}$(date '+%H:%M:%S')${N}\n$(usage_block)$(codex_usage)\n ${G}${MACH}${N}"
+    bb=" ${Y}${B}${tn:-CONTROL BOARD}${N} ${IN} ${ni} ${N} ${RV} ${nr} ${N} ${GRN}${nw} ●${N}  ${REPLY}\n${rows}"
     if ! { [[ -f $SD/crm_cache.pid ]] && kill -0 $(<$SD/crm_cache.pid) 2>/dev/null; }; then
       ( "$R/crm_cache.sh" </dev/null >/dev/null 2>&1 & )
       for i in {1..12}; do [[ -f $SD/crm_compact.txt ]] && break; sleep 0.1; done   # first start: give the CRM a moment
     fi
     cb=$(cat "$SD/crm_compact.txt" 2>/dev/null || print " Panels loading…")
-    [[ $cb == *"No panels yet"* ]] && cb="${G}Nothing waits for a click. Tabs and usage: boards bar on the left.${N}"
     tput cup 0 0
-    { printf "%b" "$extra"; printf '\x1e'; print -r -- "$cb"; } | /usr/bin/python3 "$R/banner_render.py" $(( $(tput cols) - 2 )) $(tput lines) | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) none
+    { printf "%b" "$ub"; printf '\x1e'; printf "%b" "$bb"; printf '\x1e'; print -r -- "$cb"; } | /usr/bin/python3 "$R/banner_render.py" $(( $(tput cols) - 2 )) $(tput lines) | /usr/bin/python3 "$R/frame.py" $(tput cols) $(tput lines) none
     tput ed
   else
     out=" ${Y}${B}CONTROL BOARD${N}${tn:+  ${B}${tn}${N}}  $(date '+%H:%M:%S')\n"

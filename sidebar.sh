@@ -24,7 +24,7 @@ YL=$'\e[38;5;220m'; DIM=$'\e[38;5;250m'
 zmodload -F zsh/files b:zf_mv b:zf_rm 2>/dev/null
 typeset -A GIT_ASKED; GIT_ON=true; MAP=""; LASTMAP=$'\x00'
 load2() {  # the bar's own switches (one more settings read, only when the settings change)
-  GIT_ON=$("$R/settings.sh" get git.enabled)
+  local -a v; v=("${(@f)$("$R/settings.sh" get-many git.enabled layout.status_bar)}"); GIT_ON=$v[1] CLOCK=$v[2]
   [[ $GIT_ON == false ]] && zf_rm -f $SD/git.board*(N) 2>/dev/null
   true
 }
@@ -186,14 +186,14 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
     case $kind in
       blank) out+=$K ;;
       new) out+="${G} + New board${N}${K}" ;;
-      name)   # ⌵ or > (folded), name (board-1, board-2 ... without one), ✎ ▲ ▼ on the board on screen, ✕
+      name)   # ⌵ or > (folded), number (Ctrl-b 1..9), name (board-1, board-2 ... without one), ✎ ▲ ▼ on the board on screen, ✕
         if [[ $EN == true ]]; then
           if [[ $F_input == true ]] && (( B_INU[$s] > 0 )); then bg=$SH_input
           elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
         fi
-        num="⌵ " dot=""
+        i=${BOARDS[(Ie)$s]}; num="⌵ $i " dot=""
         if (( B_FOLD[$s] )); then      # what waits inside: ○ red (input) or blue (review)
-          num="> "; k=$B_MIN[$s]
+          num="> $i "; k=$B_MIN[$s]
           if (( B_IN[$s] > 0 )) || [[ $k == *$'\t'input$'\t'* ]]; then dot=$IN; elif (( B_RV[$s] > 0 )) || [[ $k == *$'\t'review$'\t'* ]]; then dot=$RV; fi
         fi
         tail="" x=0 k="" cx=0
@@ -252,7 +252,8 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
         (( ${#gb} > x )) && gb="${gb[1,x-1]}…"
         pad=$(( avail - ${#gb} - ${#gplain[k]} )); (( pad < 0 )) && pad=0
         out+="${G}${r}${DIM}${gb}${G}${gcol[k]}${N}${(l:$pad:: :)}" ;;
-      date)   # ──── 17:12 Mon 28 Dec ────
+      date)   # ──── 17:12 Mon 28 Dec ──── (an empty row while the status line shows the time)
+        [[ $CLOCK == true ]] && { out+=$K; continue; }
         strftime -s name '%H:%M %a %d %b' $EPOCHSECONDS; (( W < 22 )) && name=${name%% *}
         x=$(( W - ${#name} - 4 )); (( x < 0 )) && x=0; k=$(( x / 2 ))
         out+=$' \e[38;5;240m'"${(l:$k::─:)} ${DIM}${name}"$' \e[38;5;240m'"${(l:$(( x - k ))::─:)}${N}${K}" ;;

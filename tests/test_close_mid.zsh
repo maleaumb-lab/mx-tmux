@@ -16,3 +16,12 @@ test_close_mid_takes_a_side_cell() {
   ! alive $p && assert_eq "$(tcount)" 3 three-left && [[ -n $(pid_of DASHBOARD) ]] || { print "T4 open or dashboard lost"; return 1; }
   BOARD=board "$ROOT/lock.sh" check; assert_eq "$(tmux display -p -t $(pid_of DASHBOARD) '#{pane_left}')" "$(tmux display -p -t $(pid_of T2) '#{pane_left}')" dashboard-still-middle
 }
+test_detach_mid_keeps_dashboard() {
+  t_setup; trap t_teardown EXIT
+  BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null
+  d=$(pid_of DASHBOARD); before=$(geo $d); p=$(pid_of T2)
+  BOARD=board NOWIN=1 "$ROOT/tabs.sh" detach $p >/dev/null 2>&1; BOARD=board NOWIN=1 "$ROOT/tabs.sh" detach $p >/dev/null 2>&1
+  # the live dashboard followed to the new board: the dashboard cell of `board` (now a placeholder) is what must not move
+  assert_eq "$(tmux display -p -t $p '#{session_name}')" board-2 detached && assert_eq "$(geo $(pid_of DASHBOARD))" "$before" dashboard-unmoved &&
+  assert_eq "$(tcount)" 4 four-left
+}

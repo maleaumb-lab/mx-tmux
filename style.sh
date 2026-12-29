@@ -28,7 +28,7 @@ tmux bind-key -n MouseDown1Status if -F '#{==:#{mouse_status_range},mic}' "run-s
 tmux set -t $S status-right-length 104
 tmux set -t $S set-titles on
 tmux set -t $S set-titles-string '#{?#{@task_name},#{@task_name},MultitaskTmux}'
-# Title bar: label name · folder · ✋ when it needs you ............ +  ◉  ⇱  ✕
+# Title bar: label name · folder · ✋ when it needs you ............ ◉ ⌃⌄ ▷ ✎ + − ⇱ ✕
 # (tmux cannot see hover: app/hover/hover.swift does, and names the icon under the mouse in @hover)
 # Model mark, first thing in the title bar: its mascot for Claude (in its orange, no box around it, not bold: bold would smear it), >_ on white for
 # ChatGPT (subtle: no box either); with the product's name where the tab is wide enough (full). Shells and every non-tab pane have none.
@@ -48,21 +48,23 @@ if [[ $LE == true ]]; then
   done
 fi
 # the tab's label (T1, T2 ...) and its name once it has one, as in the boards bar; then the folder. Both are cut to what the
-# buttons leave free (25 columns are the mark, spaces, buttons and corners, 3 more the hand, 3 the note), else the buttons, ✎ first, fall off
+# buttons leave free (31 columns are the mark, spaces, buttons and corners, 3 more the hand, 3 the note), else the buttons, ✎ first, fall off
 cut_to() { REPLY="#{?#{e|<=:#{w:$1},$2},$1,#{=/#{e|-:$2,1}/…:$1}}"; }
-FREE='#{e|-:#{pane_width},#{e|+:25,#{e|+:#{?#{==:#{@state},input},3,0},#{?#{@note_flag},3,0}}}}'
-cut_to '#{@name}' '#{?#{e|<:#{pane_width},36},6,#{e|-:#{pane_width},30}}'; NM="#{@label}#{?#{@name}, $REPLY,}"
+FREE='#{e|-:#{pane_width},#{e|+:31,#{e|+:#{?#{==:#{@state},input},3,0},#{?#{@note_flag},3,0}}}}'
+cut_to '#{@name}' '#{?#{e|<:#{pane_width},42},6,#{e|-:#{pane_width},36}}'; NM="#{@label}#{?#{@name}, $REPLY,}"
 LEFT="#{e|-:$FREE,#{w:$NM}}"; cut_to '#{?#{==:#{pane_current_path},$HOME},home,#{b:pane_current_path}}' "$LEFT"; DIRN=${REPLY//\$HOME/$HOME}
 # a tab that needs you has the hand after its face (a click on it: no answer needed, alerts.sh dismiss); every other status is only in the boards bar
-[[ $AE == true && $BI == true ]] && M+="#{?#{==:#{@state},input},#[default]#[range=control|6] ✋#[norange],}"
+[[ $AE == true && $BI == true ]] && M+="#{?#{==:#{@state},input},#[default]#[range=control|9] ✋#[norange],}"
 L="${M}#{?pane_active,#[fg=$CTA bold],#[fg=$CT]} $NM#{?#{@note_flag}, 📝,} #[default]"
 L+="#{?#{e|>=:$LEFT,4}, #[fg=$CP]$DIRN #[default],}"
 I='#[align=right]'
+I+='#[fg=colour245]#[range=control|3] ◉ #[norange]#[default]'   # pop out / put back
+I+='#{?#{||:#{==:#{@label},float},#{@viewing}},,#[fg=colour245]#[range=control|6]⌃#[norange]#[range=control|7]⌄ #[norange]#[default]}'
 I+='#{?#{||:#{||:#{@view_of},#{@llm_run}},#{!=:#{m/r:^(zsh|bash|fish|sh)$,#{pane_current_command}},1}},,#[fg=colour245]#[range=control|0] ▷ #[norange]#[default]}'   # only where a shell prompt waits
 I+='#[fg=colour245]#[range=control|8] ✎ #[norange]#[default]'
 I+='#{?#{&&:#{==:#{@can_add},1},#{!=:#{@label},float}},#[fg=colour245]#[range=control|1] + #[norange]#[default],}'
-I+='#{?#{&&:#{==:#{@closable},1},#{&&:#{!=:#{@label},float},#{!:#{@viewing}#{@view_of}}}},#[fg=colour245]#[range=control|4] − #[norange]#[default],}'   # minimize (same rule as ✕): the tab waits in the boards bar
-I+='#[fg=colour245]#[range=control|3] ⇱ #[norange]#[default]'   # pop out / put back
+I+='#{?#{&&:#{==:#{@closable},1},#{&&:#{!=:#{@label},float},#{!:#{@viewing}#{@view_of}}}},#[fg=colour245]#[range=control|5] − #[norange]#[default],}'   # minimize (same rule as ✕): the tab waits in the boards bar
+I+='#{?#{==:#{@label},float},,#{?#{==:#{@armed},detach},#[bg=colour202 fg=colour231 bold]#[range=control|4] ⇱ New board? #[norange]#[default],#[fg=colour245]#[range=control|4] ⇱ #[norange]#[default]}}'   # its own board
 I+='#{?#{==:#{@closable},1},#{?#{==:#{@armed},close},#[bg=colour196 fg=colour231 bold]#[range=control|2] ✕ Close? #[norange]#[default],#[fg=colour245]#[range=control|2] ✕ #[norange]#[default]},}'
 G="#[align=right]#[fg=colour245]#[range=control|9] ✎ Rename #[norange]#[default] #[bg=#3d3214 fg=$CH bold]#[range=control|5] ⚙ Settings #[norange]#[default]"   # soft gold box
 SG="#[align=right]#[bg=#3d3214 fg=$CH bold]#[range=control|5] ⚙ Settings #[norange]#[default]"
@@ -75,7 +77,7 @@ NB+='#{?#{==:#{@armed},delete},#[bg=colour196 fg=colour231 bold]#[range=control|
 # every icon has its colour, on every tab; the one under the mouse gets a lighter box too (not the red "Close?" / "Delete?", which stays red)
 typeset -A HV=(0 colour39 1 colour41 2 colour203 3 colour39 4 "$CH" 5 "$CH" 8 "$CH" 9 "$CH")
 for v in I G SG NB; do for k in ${(k)HV}; do
-  c="#{==:#{@hover},#{pane_id}-$k}"; (( k == 2 )) && c="#{&&:$c,#{==:#{@armed},}}"
+  c="#{==:#{@hover},#{pane_id}-$k}"; (( k == 2 || k == 4 )) && c="#{&&:$c,#{==:#{@armed},}}"
   : ${(P)v::=${(P)v//"#[fg=colour245]#[range=control|$k]"/"#[fg=$HV[$k]]#[range=control|$k]"}}
   : ${(P)v::=${(P)v//"#[range=control|$k]"/"#[range=control|$k]#{?$c,#[bg=colour240 bold],}"}}
 done; done
@@ -87,7 +89,9 @@ tmux set -t $S pane-border-format "#{?#{==:#{@label},NOTE},${NB},#{?#{==:#{@labe
 # ⚙ opens the settings window (Ctrl-b S too); the old text menu stays on Ctrl-b G
 # (MT_TEXT_SETTINGS=1, set by preview.sh: the text menu instead; the window always edits the real settings file)
 OPEN="open -a 'MultitaskTmux Settings' >/dev/null 2>&1 ||"; [[ -n $MT_TEXT_SETTINGS ]] && OPEN=""
-tmux bind-key -n MouseDown1Control5 run-shell -b "$OPEN '$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 || true"
+# numbers 5 and 9 mean Settings and Rename on the dashboard and the boards bar, − and the hand on a tab (tmux has only 0..9)
+tmux bind-key -n MouseDown1Control5 if -F -t = '#{m:T*,#{@label}}' "run-shell -t = \"BOARD='#{session_name}' '$D/tabs.sh' minimize '#{pane_id}' >/dev/null 2>&1 || true\"" \
+  "run-shell -b -t = \"$OPEN '$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 || true\""
 tmux bind-key S run-shell -b "$OPEN ${MT_TEXT_SETTINGS:+'$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 ||} true"
 tmux bind-key G run-shell "'$D/settings.sh' menu main '#{client_name}' >/dev/null 2>&1 || true"
 tmux bind-key -n MouseDown1Control0 display-menu -O -t = -x M -y M -T 'Start in tab' \
@@ -108,9 +112,12 @@ tmux bind-key v run-shell "$B '$D/tabs.sh' view '#{pane_id}'"
 tmux bind-key V run-shell -b "'$D/view.py' show '#{pane_id}' >/dev/null 2>&1 || true"   # the file viewer of this tab, now
 # run-shell expands #{pane_id}/#{session_name}; display-popup alone would not
 tmux bind-key -n MouseDown1Control8 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename tab ' \"$B /usr/bin/python3 '$D/rename.py' '#{pane_id}'\" >/dev/null 2>&1 || true"
-tmux bind-key -n MouseDown1Control9 run-shell -b -t = "tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename board ' \"$B /usr/bin/python3 '$D/rename.py' board\" >/dev/null 2>&1 || true"
-tmux bind-key -n MouseDown1Control6 run-shell -b -t = "'$D/alerts.sh' dismiss '#{pane_id}' >/dev/null 2>&1 || true"
-tmux bind-key -n MouseDown1Control4 run-shell -t = "$B '$D/tabs.sh' minimize '#{pane_id}' >/dev/null 2>&1 || true"
+tmux bind-key -n MouseDown1Control9 if -F -t = '#{==:#{@label},DASHBOARD}' \
+  "run-shell -b -t = \"tmux display-popup -c '#{client_name}' -E -w 64 -h 8 -T ' ✎ Rename board ' \\\"$B /usr/bin/python3 '$D/rename.py' board\\\" >/dev/null 2>&1 || true\"" \
+  "run-shell -b -t = \"'$D/alerts.sh' dismiss '#{pane_id}' >/dev/null 2>&1 || true\""
+tmux bind-key -n MouseDown1Control6 run-shell -t = "$B '$D/move.sh' U '#{pane_id}' >/dev/null 2>&1 || true"
+tmux bind-key -n MouseDown1Control7 run-shell -t = "$B '$D/move.sh' D '#{pane_id}' >/dev/null 2>&1 || true"
+tmux bind-key -n MouseDown1Control4 run-shell -t = "$B '$D/tabs.sh' detach '#{pane_id}' '#{client_name}' >/dev/null 2>&1 || true"
 # right click on a tab = hand-over note pop-up (note.py). Dashboard / placeholders keep tmux's default right click; on the boards bar it renames the board or tab under it.
 tmux bind-key -n MouseDown3Pane if -F -t = '#{||:#{m:mt-strip*,#{pane_title}},#{||:#{||:#{||:#{==:#{@label},SIDEBAR},#{==:#{@label},NOTE}},#{==:#{@shared},DASHBOARD}},#{!=:#{@slot},}}}' \
   "if -F -t = '#{m:mt-strip*,#{pane_title}}' '' \"if -F -t = '#{==:#{@label},SIDEBAR}' \\\"run-shell -b -t = \\\\\\\"'$D/ws.sh' rclick #{mouse_y} '#{client_name}' '#{pane_id}' >/dev/null 2>&1 || true\\\\\\\"\\\" 'select-pane -t = ; send-keys -M'\"" \

@@ -13,8 +13,8 @@ test_view_pops_session_out_big() {
 test_view_goes_back_to_its_cell_and_keeps_its_label() {
   setup_t3; trap t_teardown EXIT
   local c ph
-  V $t; ph=$(tmux show -p -v -t $t @viewing); c=$(dash ⇱)      # a dashboard cycle (relabel) must not rename it
-  assert_eq "$(tmux display -p -t $t '#{@label}')" T3 label-kept && assert_eq "$(print -r -- "$c" | grep -c ' T3 ')" 1 'one dashboard row' && assert_has "$c" "⇱" 'marked as popped out' &&
+  V $t; ph=$(tmux show -p -v -t $t @viewing); c=$(dash ◉)      # a dashboard cycle (relabel) must not rename it
+  assert_eq "$(tmux display -p -t $t '#{@label}')" T3 label-kept && assert_eq "$(print -r -- "$c" | grep -c ' T3 ')" 1 'one dashboard row' && assert_has "$c" "◉" 'marked as popped out' &&
   assert_eq "$(tmux list-panes -t board -f '#{==:#{pane_floating_flag},0}' -F '#{@label}' | grep -c '^T')" 4 still-four-tiles || return 1
   V $t; assert_eq "$(tmux display -p -t $t '#{pane_floating_flag}')|$(geo $t)|$(tmux display -p -t $t '#{@label}')" "0|$cell|T3" 'the same icon puts it back' || return 1
   tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$ph" && { print "placeholder still alive"; return 1; }

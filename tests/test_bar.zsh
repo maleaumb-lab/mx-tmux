@@ -365,25 +365,25 @@ test_bar_git_row_fits_22_columns() {
   print -r -- "$EPOCHSECONDS|main|0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
   assert_has "$(bar)" $'\n   main   ' 'clean: the branch alone' || return 1
   print -r -- "$EPOCHSECONDS||0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
-  assert_eq "$(bar | grep -c .)" 6 'no repository: no row (name, three tabs, new board, time)' || return 1
+  assert_eq "$(bar | grep -c .)" 5 'no repository: no row (name, three tabs, new board)' || return 1
   print -r -- "$(( EPOCHSECONDS - 700 ))|main|0|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
-  assert_eq "$(bar | grep -c .)" 6 'a line nobody refreshed for 10 minutes is not shown'
+  assert_eq "$(bar | grep -c .)" 5 'a line nobody refreshed for 10 minutes is not shown'
 }
 test_bar_short_of_rows_folds_step_by_step() {
   t_setup; trap t_teardown EXIT
   print -r -- "$EPOCHSECONDS|main|1|0|0|0||0"$'\n/tmp' > $MT_STATE/git.board
   set_state $(pid_of T1) input question
-  till 4 '[[ -s $MT_STATE/usage.bar ]]'      # the time, a blank, two machine lines and the blank above them: the last to go before the tabs
-  assert_has "$(bar 22 12)" 'main ●1' 'room: all rows' && assert_has "$(bar 22 12)" '+ New board' || return 1
-  assert_not_has "$(bar 22 11)" 'main ●1' 'short: git goes first' && assert_has "$(bar 22 6)" 'T4 ' 'the tabs stay' || return 1
+  assert_has "$(bar 22 9)" 'main ●1' 'room: all rows' && assert_has "$(bar 22 9)" '+ New board' || return 1
+  assert_not_has "$(bar 22 8)" 'main ●1' 'short: git goes first' && assert_has "$(bar 22 6)" 'T4 ' 'the tabs stay' || return 1
   assert_not_has "$(bar 22 2)" 'T4 ' 'shortest: one row of counts' && assert_has "$(bar 22 2)" '○1' counts || return 1
   tmux set -p -u -t $(pid_of T1) @state; rm -f $MT_STATE/git.board; t_board board-2 4
   local f=$(bar 30 10)      # 2 names + 3 tabs + 1 row of counts, not 2 x 3 tabs
   assert_eq "$(print -r -- "$f" | grep -c ' T[0-9] ')" 3 'only the tabs of the board on screen' && assert_has "$f" '○ 3 shells' 'the other one in one row' || return 1
   assert_eq "$(bar 30 30 | grep -c ' T[0-9] ')" 6 'room: every tab of every board'
 }
-test_usage_lines_from_the_dashboard_to_the_bottom_of_the_bar() {
-  t_setup; trap t_teardown EXIT
+test_usage_lines_from_the_hidden_dashboard_to_the_bottom_of_the_bar() {
+  t_env; trap t_teardown EXIT; export MT_PANELS=$TMUX_TMPDIR/none.json
+  "$ROOT/settings.sh" set layout.mode '"banner"'; "$ROOT/settings.sh" set layout.banner_height 0; t_board
   print -r -- '{"rate_limits":{"five_hour":{"used_percentage":12.7,"resets_at":'$(( EPOCHSECONDS + 7200 ))'},"seven_day":{"used_percentage":48,"resets_at":'$(( EPOCHSECONDS + 90000 ))'}}}' > $MT_STATE/usage.json
   local i; for i in {1..60}; do grep -q '^lim|Claude week|48|' $MT_STATE/usage.bar 2>/dev/null && break; sleep 0.1; done
   assert_has "$(<$MT_STATE/usage.bar)" 'lim|Claude 5h|12|' five-hours && assert_has "$(<$MT_STATE/usage.bar)" 'lim|Claude week|48|' week && assert_has "$(<$MT_STATE/usage.bar)" 'kv|CPU|' machine || return 1
@@ -464,7 +464,7 @@ test_bar_controls_rename_and_move() {
   W new /tmp "" >/dev/null; W switch board ""
   order() { W list | cut -d'|' -f2 | tr '\n' ' '; }
   at() { W click $(rowof "name|board") $1 ""; bar 30 >/dev/null; }      # a click on the name row of `board`, then the bar as redrawn
-  local f=$(bar 30); assert_has "$f" $'⌵ board-1             ✎ ▲ ▼ ✕ ' 'controls on the name row' || return 1
+  local f=$(bar 30); assert_has "$f" $'⌵ 1 board-1           ✎ ▲ ▼ ✕ ' 'controls on the name row' || return 1
   assert_eq "$(print -r -- "$f" | grep -c '✎')" 1 'only on the board on screen' || return 1
   assert_has "$(<$MT_STATE/bar.map)" '0|ctl|board|22|2' map || return 1
   at 26; assert_eq "$(order)" 'board-2 board ' '▼ moves the board down' || return 1
@@ -473,7 +473,7 @@ test_bar_controls_rename_and_move() {
   assert_has "$cmd" 'display-popup' '✎ opens the rename box' && assert_has "$cmd" 'BOARD=board ' 'for that board' && assert_has "$cmd" 'rename.py board' || return 1
   assert_has "$(MT_DRYRUN=1 W rename board-2 "")" 'BOARD=board-2 ' 'any board by command' || return 1
   at 5; assert_eq "$(live SIDEBAR | cut -d' ' -f1) $(order)" 'board board board-2 ' 'the rest of the row only shows the board' || return 1
-  BOARD=board "$ROOT/name.sh" set board 'Sales outreach'; assert_has "$(bar 30)" '⌵ Sales outreach' 'the name set by the box shows in the bar' || return 1
+  BOARD=board "$ROOT/name.sh" set board 'Sales outreach'; assert_has "$(bar 30)" '⌵ 1 Sales outreach' 'the name set by the box shows in the bar' || return 1
   W click $(rowof 'name|board-2') 24 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'no controls on another board: the click shows it' || return 1
   W switch board ""
   assert_has "$(bar 16)" ' ✎▲▼ ✕' 'packed in a narrow bar' && assert_eq "$(bar 16 | widest)" 16 'nothing overflows' || return 1
@@ -481,11 +481,13 @@ test_bar_controls_rename_and_move() {
   W close board-2 "" >/dev/null; W close board-2 "" >/dev/null
   f=$(bar 30); assert_has "$f" ' ✎ ' 'rename stays' && assert_not_has "$f" '▲' 'nothing to reorder' && assert_not_has "$f" '✕' 'nor to close'
 }
-# the time is a line of the bar, right above the usage; the status line of tmux is hidden (layout.status_bar), its MOVE / RESIZE sign is not
+# layout.status_bar false: the time is a line of the bar, right above the usage; the status line of tmux is hidden, its MOVE / RESIZE sign is not
 test_time_in_the_bar_and_no_status_line() {
   t_setup; trap t_teardown EXIT
   local f w; setopt extendedglob
-  till 4 '[[ -s $MT_STATE/usage.bar ]]'
+  assert_eq "$(tmux show -v -t board status)" 2 'the status line is there' && assert_has "$(tmux show -v -t board status-right)" "Dictate" 'with its button' &&
+    assert_not_has "$(bar 30 24)" '───' 'so no time in the bar' || return 1
+  "$ROOT/settings.sh" set layout.status_bar false; BOARD=board "$ROOT/style.sh"
   f=$(bar 30 24); w=$(print -r -- "$f" | grep . | tail -1)      # (the usage lines below it are taken out by bar)
   [[ $w == ' '─##' '[0-2][0-9]:[0-5][0-9]' '*' '─## ]] || { print "    time line: [$w]"; return 1; }
   assert_eq "${#w}" 29 'as wide as the bar, a column free on each side' && assert_eq "$(print -r -- "$f" | widest)" 30 width || return 1
@@ -503,7 +505,7 @@ test_hover_finds_the_icon_as_drawn() {
   tmux select-pane -t $a; till 5 '[[ "$(tmux -S $o capture-pane -p | head -1)" == *✎*✎* ]]' || { print "    the board does not show"; return 1; }
   rows=("${(@f)$(tmux -S $o capture-pane -p)}"); line=$rows[1]; local x=$(tmux display -p -t $a '#{pane_left}') w=$(tmux display -p -t $a '#{pane_width}')
   line=${${(mr:$(( x + w )):)line}}; rows=$line      # up to the right edge of T1
-  for sym n in ✎ 8 ⇱ 3; do
+  for sym n in ◉ 3 ✎ 8 − 5 ⇱ 4; do
     k=${line%$sym*}; col=${(m)#k}
     assert_eq "$("$H" hit board $col 0)" "$a-$n" "$sym at column $col" && assert_eq "$("$H" hit board $(( col - 1 )) 0)" "$a-$n" "$sym: the blank before it too" || return 1
   done

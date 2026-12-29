@@ -105,7 +105,7 @@ test_sidebar_lists_boards_and_highlights_the_one_on_screen() {
   local f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')
   local -a L=("${(@f)f}")
   assert_eq "$(W list | cut -d'|' -f1-6)" $'1|board|board-1|0|0|0\n2|board-2|CRM dev|0|0|0' 'list: number, session, name, waiting, review, working' || return 1
-  assert_has "${L[1]}" "⌵ board-1" 'current marked, no title row' && assert_has "$f" $'\n⌵ CRM dev' 'second named' &&
+  assert_has "${L[1]}" "⌵ 1 board-1" 'current marked, no title row' && assert_has "$f" $'\n⌵ 2 CRM dev' 'second named' &&
   assert_has "${L[2]}" "  $   T1 tmp  ○ shell" 'its tabs below it' && assert_has "$f" " + New board" new-row || return 1
   assert_has "$("$ROOT/sidebar.sh" frame 30 40)" $'\e[1;38;5;220mboard-1' 'highlight colour, bold' || return 1
   f=$(tmux display -p -t $(pid_of SIDEBAR) '#{E:pane-border-format}')
@@ -113,7 +113,7 @@ test_sidebar_lists_boards_and_highlights_the_one_on_screen() {
   f=$(tmux display -p -t $(slot_of board-2 CRM) '#{E:pane-border-format}')
   assert_has "$f" " CRM" "its name" && assert_not_has "$f" "range=control" 'placeholder has no buttons' || return 1
   W switch board-2 ""; f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')
-  assert_has "$f" "⌵ CRM dev" highlight-follows && assert_has "$f" "⌵ board-1" other-plain
+  assert_has "$f" "⌵ 2 CRM dev" highlight-follows && assert_has "$f" "⌵ 1 board-1" other-plain
 }
 test_sidebar_badges_use_settings_colours() {
   two; trap t_teardown EXIT
@@ -439,7 +439,7 @@ try:
     drain(1.5)
     top = int(tmux("display", "-p", "-t", tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{pane_id}"), "#{pane_top}"))
     screen = tmux("capture-pane", "-p", "-t", tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{pane_id}")).split("\n")
-    click(4, top + next(i for i, l in enumerate(screen) if l.startswith("⌵ board-2")))      # the name of the second board
+    click(4, top + next(i for i, l in enumerate(screen) if l.startswith("⌵ 2 board-2")))      # the name of the second board
     wait_for(lambda: where("SIDEBAR") == "board-2" and where("DASHBOARD") == "board-2", "click on board 2: the live panes did not move")
     wait_for(lambda: tmux("list-clients", "-F", "#{session_name}") == "board-2", "click on board 2: the window did not switch")
     if len(tmux("list-clients").splitlines()) != 1: raise SystemExit("    a second window appeared")
@@ -660,7 +660,7 @@ test_fold_board() {
   two; trap t_teardown EXIT; local f y t=$(tmux list-panes -s -t '=board-2' -F '#{@label} #{pane_id}' | awk '$1=="T1"{print $2}')
   y=$(rowof 'name|board-2'); W click $y 0 ""
   f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;]*[A-Za-z]//g'); assert_eq "$(live SIDEBAR | cut -d' ' -f1)|$(tmux show -v -t '=board-2:' @folded)" 'board|1' 'folded, no switch' || return 1
-  assert_has "$f" '> ' 'the > of a folded board' && assert_has "$f" '⌵ board-1' 'the other stays open' || return 1
+  assert_has "$f" '> 2 ' 'the > of a folded board, and its number' && assert_has "$f" '⌵ 1 board-1' 'the other stays open' || return 1
   source "$ROOT/mt.zsh"; mt_model; mt_rows 40; assert_eq "$(print -rl -- $ROWS | grep 'board-2')" 'name|board-2' 'its name alone' || return 1
   tmux respawn-pane -k -t $t 'sleep 60'; tmux set -p -t $t @state input
   f=$("$ROOT/sidebar.sh" frame 30 40); assert_has "$(print -r -- "$f" | grep -a '> ')" '○' 'a dot: something waits inside' || return 1

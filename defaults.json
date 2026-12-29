@@ -39,7 +39,7 @@
     "pr": true
   },
   "layout": {
-    "status_bar": false,
+    "status_bar": true,
     "mode": "grid",
     "banner_height": 12
   },

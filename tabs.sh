@@ -96,7 +96,7 @@ out() {  # out <pane> kill|park
 minimize() {  # − : same rules as ✕ (the minimum grid stays), but the tab keeps running in mt-min
   local lab=$(tmux display -p -t $1 '#{@label}')
   [[ $lab == (DASHBOARD|SIDEBAR|NOTE|float) || -n $(tmux display -p -t $1 '#{@slot}#{@view_of}') ]] && return
-  [[ -n $(tmux display -p -t $1 '#{@viewing}') ]] && { tmux display-message "Put the pop-up back first (⇱)"; return; }
+  [[ -n $(tmux display -p -t $1 '#{@viewing}') ]] && { tmux display-message "Put the pop-up back first (◉)"; return; }
   [[ $(tmux display -p -t $1 '#{@closable}') == 1 ]] || { [[ $(tmux show -v -t $S @layout 2>/dev/null) == banner ]] && tmux display-message "The last terminal stays on the board" || tmux display-message "This terminal is part of the minimum grid"; return; }
   tmux set -p -t $1 @min_label $lab
   remove_tab $1 park

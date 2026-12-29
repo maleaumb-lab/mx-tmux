@@ -12,3 +12,11 @@ test_close_needs_two_clicks() {
   unset MT_ARM_SECS; T close $p; alive $p || { print "an expired first click closed it"; return 1; }
   T close $p; ! alive $p || { print "not closed on second click"; return 1; }
 }
+# ⇱ : the tab becomes a board of its own
+test_detach_needs_two_clicks() {
+  t_setup; trap t_teardown EXIT
+  p=$(pid_of T3); T detach $p
+  assert_eq "$(tmux display -p -t $p '#{session_name}')" board first-click-stays &&
+  assert_has "$(tmux display -p -t $p '#{E:pane-border-format}')" "New board?" label || return 1
+  T detach $p; assert_eq "$(tmux display -p -t $p '#{session_name}')" board-2 second-click-detaches
+}
