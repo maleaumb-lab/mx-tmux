@@ -53,8 +53,8 @@ test_bad_input_is_refused() {
   return 0
 }
 
-test_bg_answer_is_typed_into_the_asking_tab_when_idle() {
-  t_setup; trap t_teardown EXIT; stub_agents
+test_bg_answer_is_typed_into_the_asking_tab_when_idle() {      # slow
+  t_tabs; trap t_teardown EXIT; stub_agents
   local pane=$(pid_of T1) got=$TMUX_TMPDIR/typed out i
   tmux respawn-pane -kt "$pane" "cat > $got"      # stands in for the agent that asked
   tmux set -p -t "$pane" @llm codex \; set -p -t "$pane" @state working

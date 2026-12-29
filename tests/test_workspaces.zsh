@@ -1,35 +1,12 @@
 # Workspaces: one window, a boards bar on the left, ONE live sidebar / dashboard / CRM box per tmux server.
-W() { "$ROOT/ws.sh" "$@"; }
-S() { "$ROOT/settings.sh" "$@"; }
-geo() { tmux display -p -t $1 '#{pane_left} #{pane_top} #{pane_width} #{pane_height}'; }
 settle() {  # until the layout has not changed for 0.4 s (the resize hook runs in the background)
   local a b=x n=0 i; for i in {1..60}; do a=$(tmux display -p -t "=board:" "#{window_layout}"); [[ $a == $b ]] && (( ++n >= 8 )) && return 0; [[ $a == $b ]] || n=0; b=$a; sleep 0.05; done
 }
 win() { tmux display -p -t "=${1:-board}:" '#{window_width} #{window_height}'; }
-alive() { tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$1"; }
 two() { t_setup; t_board board-2 4; }
-busy() { tmux respawn-pane -k -t $1 'sleep 600'; sleep 0.2; }
-attach() {  # attach <session> <seconds> : a real client on a pseudo-terminal, gone after <seconds>
-  ( python3 - "$1" "$2" <<'PY'
-import os, pty, sys, time
-pid, fd = pty.fork()
-if pid == 0:
-    os.environ["TERM"] = "xterm-256color"; os.execvp("tmux", ["tmux", "attach", "-t", "=" + sys.argv[1]])
-end = time.time() + float(sys.argv[2])
-import select
-while time.time() < end:
-    r, _, _ = select.select([fd], [], [], 0.2)
-    if r:
-        try: os.read(fd, 65536)
-        except OSError: break
-os.kill(pid, 9)
-PY
-  ) >/dev/null 2>&1 &
-  local i; for i in {1..40}; do [[ -n $(tmux list-clients -F x 2>/dev/null) ]] && break; sleep 0.1; done
-}
 
 # ---- slots
-test_placeholder_costs_nothing() {
+test_placeholder_costs_nothing() {      # slow
   two; trap t_teardown EXIT
   local pid=$(tmux display -p -t $(slot_of board-2 DASHBOARD) '#{pane_pid}') a b
   sleep 0.5; a=$(ps -o time= -p $pid); sleep 1.5; b=$(ps -o time= -p $pid)
@@ -50,7 +27,7 @@ test_switch_moves_the_three_live_panes() {
   assert_eq "$(tmux list-panes -t board -F '#{@label}' | sort | tr '\n' ' ')" "DASHBOARD SIDEBAR T1 T2 T3 T4 " labels-board &&
   assert_eq "$(tmux list-panes -t board-2 -F '#{@label}' | sort | tr '\n' ' ')" "DASHBOARD SIDEBAR T1 T2 T3 T4 " labels-board-2
 }
-test_one_dashboard_after_switching_back_and_forth() {
+test_one_dashboard_after_switching_back_and_forth() {      # slow
   two; trap t_teardown EXIT; t_board board-3 4
   local d=$(pid_of DASHBOARD) pid; pid=$(tmux display -p -t $d '#{pane_pid}')
   local b; for b in board-2 board-3 board board-3 board-2 board; do W switch $b "" || return 1; done
@@ -73,7 +50,8 @@ test_dashboard_shows_the_board_it_is_on_and_placeholders_say_where() {
 test_dashboard_rows_skip_bar_and_placeholders() {
   two; trap t_teardown EXIT
   local d=$(pid_of DASHBOARD)
-  tmux swap-pane -d -s $d -t $(slot_of board-2 DASHBOARD); sleep 0.3; tmux send-keys -t $d r; sleep 1.2   # the dashboard alone on board-2: T2 there is a CRM placeholder
+  tmux swap-pane -d -s $d -t $(slot_of board-2 DASHBOARD); tmux send-keys -t $d r   # the dashboard alone on board-2: T2 there is a CRM placeholder
+  till 8 '[[ $(tmux capture-pane -p -t '$d' | grep -c " T[0-9] ") == 3 ]]'
   local c=$(tmux capture-pane -p -t $d)
   assert_not_has "$c" " T2 " 'the CRM placeholder has no row' && assert_not_has "$c" "SIDEBAR" 'the bar has no row' &&
   assert_eq "$(print -r -- "$c" | grep -c ' T[0-9] ')" 3 'one row per real tab'
@@ -81,7 +59,7 @@ test_dashboard_rows_skip_bar_and_placeholders() {
 test_live_panes_follow_the_window() {
   two; trap t_teardown EXIT
   local h; for h in client-session-changed client-attached; do assert_has "$(tmux show-hooks -t board-2 $h)" "ws.sh' sync" "hook $h" || return 1; done
-  attach board 9
+  window board 9
   local c=$(tmux list-clients -F '#{client_name}' | head -1); [[ -n $c ]] || { print "no client"; return 1; }
   tmux switch-client -c "$c" -t "=board-2"     # like Ctrl-b s / Ctrl-b ) : not through ws.sh
   till 8 '[[ $(live CRM | cut -d" " -f1) == board-2 ]]'      # the CRM box moves last
@@ -93,7 +71,7 @@ test_switch_is_not_input_for_alerts() {
   two; trap t_teardown EXIT
   S set alerts.input.fill true
   local p=$(pid_of T1 board-2); busy $p; tmux select-pane -t $p; tmux set -p -t $p @state input; "$ROOT/alerts.sh" apply
-  attach board 6; local c=$(tmux list-clients -F '#{client_name}' | head -1)
+  window board 6; local c=$(tmux list-clients -F '#{client_name}' | head -1)
   sleep 1.2; W switch board-2 "$c"; "$ROOT/alerts.sh" apply; sleep 0.3; "$ROOT/alerts.sh" apply
   assert_eq "$(tmux show -p -v -t $p window-style)" "bg=colour52" 'alert survives the switch' && assert_eq "$(tmux show -p -v -t $p @ack)" "" not-acknowledged
 }
@@ -132,16 +110,6 @@ test_sidebar_badges_use_settings_colours() {
   assert_has "$("$ROOT/sidebar.sh" frame 30 40)" $'\e[48;5;52mboard-2' 'same tint as the tab' || return 1
   tmux set -p -t $a @ack 1; assert_not_has "$("$ROOT/sidebar.sh" frame 30 40)" $'\e[48;5;52m' 'tint stops once seen' || return 1
 }
-test_click_binding_keeps_default_elsewhere() {
-  t_setup; trap t_teardown EXIT
-  local k=$(tmux list-keys -T root MouseDown1Pane)
-  assert_has "$k" '#{==:#{@label},SIDEBAR}' only-the-bar && assert_has "$k" "ws.sh' click" click && assert_has "$k" "|| true" silent &&
-  assert_has "$k" "'' 'select-pane -t = ; send-keys -M' ; if -F -t = " && assert_has "$k" 'mt-strip' 'a strip takes no click' && assert_has "$k" '#{==:#{@shared},DASHBOARD}' 'default behaviour kept for every other pane (then: a button of the dashboard)' || return 1
-  # and it is exactly what tmux binds by default (checked on a bare server)
-  local bare=$(mktemp -d $TMUX_TMPDIR/bare.XXXX)/s   # its own socket, by name
-  local def=$(tmux -S $bare new-session -d -s x; tmux -S $bare list-keys -T root MouseDown1Pane; tmux -S $bare kill-server)
-  assert_has "$def" 'select-pane -t = \; send-keys -M' 'tmux default unchanged'
-}
 test_click_rows_switch_close_new() {
   two; trap t_teardown EXIT
   local y=$(rowof 'name|board-2') k
@@ -167,7 +135,7 @@ test_close_the_board_on_screen_keeps_the_live_panes() {
   two; trap t_teardown EXIT
   local sb=$(pid_of SIDEBAR) d=$(pid_of DASHBOARD) c=$(pid_of T2) pid; pid=$(tmux display -p -t $d '#{pane_pid}')
   local keep=$(tmux list-panes -s -t "=board-2" -F '#{pane_id} #{@slot}' | awk '$2==""{print $1}' | sort | tr '\n' ' ')
-  attach board 9; local cl=$(tmux list-clients -F '#{client_name}' | head -1)
+  window board 9; local cl=$(tmux list-clients -F '#{client_name}' | head -1)
   W close board "$cl"; W close board "$cl" || return 1
   ! tmux has-session -t "=board" 2>/dev/null || { print "board still there"; return 1; }
   till 3 '[[ $(tmux list-clients -F "#{session_name}") == board-2 ]]'; assert_eq "$(tmux list-clients -F '#{session_name}')" board-2 'the window moved to the neighbour first' || return 1
@@ -315,7 +283,7 @@ test_dashboard_rows_show_idle_time() {
   assert_has "$(print -r -- "$out" | grep ' T1 ')" "idle 1d 3h" 'seen review, 27 h' && assert_not_has "$(print -r -- "$out" | grep ' T1 ')" "seen" replaces-seen &&
   assert_has "$(print -r -- "$out" | grep ' T3 ')" "idle 2d 3h" 'ready, 51 h' && assert_has "$(print -r -- "$out" | grep ' T4 ')" "✔ seen 23h" 'under 24 h: as before'
 }
-test_sidebar_board_idle_time() {
+test_sidebar_board_idle_time() {      # slow
   two; trap t_teardown EXIT
   local now=$(date +%s) p i=0
   for p in $(tmux list-panes -t board-2 -F '#{@label} #{pane_id} #{@slot}' | awk '$1 ~ /^T/ && $3=="" {print $2}'); do
@@ -333,25 +301,28 @@ test_sidebar_board_idle_time() {
 test_dashboard_skips_lock_and_relabel_when_nothing_changed() {
   t_env; trap t_teardown EXIT
   export MT_TICK_LOG=$TMUX_TMPDIR/ticks; t_board board 4
-  local d=$(pid_of DASHBOARD) i n; count() { grep -c "^$1" $MT_TICK_LOG; }
-  till 4 '(( $(count wait) ))'; sleep 0.5; tmux send-keys -t $d r; till 4 '(( $(count wait) >= 2 ))'; n=$(count relabel)
-  for i in 1 2; do local w=$(count wait); tmux send-keys -t $d r; till 3 '(( $(count wait) > w ))'; done
-  (( n >= 1 && n <= 2 )) && assert_eq "$(count relabel)" $n 'two more ticks, no change: not looked at again' || return 1
-  BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null; tmux send-keys -t $d r
-  till 5 '(( $(count relabel) > n ))' || { print "    no re-check after the layout changed"; return 1; }
+  local n; count() { grep -c "^$1" $MT_TICK_LOG; }
+  ticks 3 || return 1; n=$(count relabel); ticks 2 || return 1
+  (( n >= 1 && n <= 2 )) && assert_eq "$(count relabel)" $n 'two more rounds, no change: not looked at again' || return 1
+  BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null; ticks 2
+  (( $(count relabel) > n )) || { print "    no re-check after the layout changed"; return 1; }
 }
-test_dashboard_reads_colours_once() {
-  assert_eq "$(grep -c 'settings.sh" get ' "$ROOT/dashboard.sh") $(grep -c 'get-many' "$ROOT/dashboard.sh")" "0 1" 'one settings read for every colour'
+test_dashboard_reads_its_settings_once() {      # each read costs a jq run; the bar and the scripts it calls read their own
+  t_env; trap t_teardown EXIT; export MT_TICK_LOG=$TMUX_TMPDIR/ticks; local log=$TMUX_TMPDIR/reads APP
+  app_copy settings "[[ \"\$(ps -o command= -p \$PPID)\" == *dashboard.sh* ]] && print -r -- \"\$1\" >> $log"
+  ROOT=$APP t_board; ticks 3 || return 1
+  assert_eq "$(<$log)" get-many 'one read for every colour, however many rounds' || return 1
+  $APP/settings.sh set colours.review '"colour45"'; ticks 2; assert_eq "$(tr '\n' ' ' < $log)" 'get-many get-many ' 'and one more when the settings change'
 }
 test_agent_rows_only_when_recent() {
   t_env; trap t_teardown EXIT
   export MT_TICK_LOG=$TMUX_TMPDIR/ticks; mkdir -p $MT_STATE/agents/old; touch -t 202601010000 $MT_STATE/agents/old $MT_STATE/agents
-  t_board board 4; tmux send-keys -t $(pid_of DASHBOARD) r; till 4 '(( $(grep -c "^wait" $MT_TICK_LOG) >= 2 ))'
+  t_board board 4; ticks 2
   assert_eq "$(grep -c agents $MT_TICK_LOG)" 0 'old entries: python not started' || return 1
   mkdir -p $MT_STATE/agents/new; tmux send-keys -t $(pid_of DASHBOARD) r
   till 4 '(( $(grep -c agents $MT_TICK_LOG) ))' || { print "    a fresh entry did not start agent.py rows"; return 1; }
 }
-test_tick_slows_down_when_nothing_happens() {
+test_tick_slows_down_when_nothing_happens() {      # slow
   t_env; trap t_teardown EXIT
   export MT_TICK_LOG=$TMUX_TMPDIR/ticks MT_ACTIVE_WINDOW=1; t_board board 4
   next() { tail -1 <(grep '^wait' $MT_TICK_LOG); }
@@ -401,59 +372,24 @@ test_board_command_adopts_and_reuses_the_live_board() {
 # ---- a real mouse click, through a real client on a pseudo-terminal
 test_real_click_in_the_bar_switches_and_other_clicks_stay_default() {
   two; trap t_teardown EXIT
-  /usr/bin/python3 -I - <<'PYTHON' || return 1
-import fcntl, os, pty, select, struct, subprocess, sys, termios, time
-
-pid, terminal = pty.fork()
-if pid == 0:
-    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 63, 202, 0, 0))
-    os.environ["TERM"] = "xterm-256color"
-    os.execvp("tmux", ["tmux", "attach", "-t", "=board"])
-
-def tmux(*args):
-    return subprocess.run(["tmux", *args], capture_output=True, text=True).stdout.strip()
-
-def drain(seconds):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        if select.select([terminal], [], [], 0.1)[0]:
-            try: os.read(terminal, 65536)
-            except OSError: return
-
-def wait_for(check, what, seconds=12):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        drain(0.2)
-        if check(): return
-    raise SystemExit("    " + what)
-
-def click(x, y):   # 0-based window cell
-    os.write(terminal, f"\033[<0;{x + 1};{y + 1}M".encode()); drain(0.1)
-    os.write(terminal, f"\033[<0;{x + 1};{y + 1}m".encode())
-
-def where(kind):
-    return tmux("list-panes", "-a", "-f", "#{==:#{@shared},%s}" % kind, "-F", "#{session_name}")
-
-try:
-    wait_for(lambda: tmux("list-clients", "-F", "#{session_name}") == "board", "no client attached")
-    drain(1.5)
-    top = int(tmux("display", "-p", "-t", tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{pane_id}"), "#{pane_top}"))
-    screen = tmux("capture-pane", "-p", "-t", tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{pane_id}")).split("\n")
-    click(4, top + next(i for i, l in enumerate(screen) if l.startswith("⌵ board-2")))      # the name of the second board
-    wait_for(lambda: where("SIDEBAR") == "board-2" and where("DASHBOARD") == "board-2", "click on board 2: the live panes did not move")
-    wait_for(lambda: tmux("list-clients", "-F", "#{session_name}") == "board-2", "click on board 2: the window did not switch")
-    if len(tmux("list-clients").splitlines()) != 1: raise SystemExit("    a second window appeared")
+  /usr/bin/python3 -I - "$ROOT/tests" <<'PYTHON'
+import sys; sys.path.insert(0, sys.argv[1]); from client import Client, tmux
+live = lambda kind, what="#{session_name}": tmux("list-panes", "-a", "-f", "#{==:#{@shared},%s}" % kind, "-F", what)
+with Client() as window:
+    window.wait(lambda: "⌵ board-2" in tmux("capture-pane", "-p", "-t", live("SIDEBAR", "#{pane_id}")), "the bar does not list board 2")
+    window.drain(0.3)      # the hook of the new window has run
+    top = int(live("SIDEBAR", "#{pane_top}"))
+    screen = tmux("capture-pane", "-p", "-t", live("SIDEBAR", "#{pane_id}")).split("\n")
+    window.click(4, top + next(i for i, l in enumerate(screen) if l.startswith("⌵ board-2")))      # the name of the second board
+    window.wait(lambda: live("SIDEBAR") == "board-2" and live("DASHBOARD") == "board-2", "click on board 2: the live panes did not move")
+    window.wait(lambda: tmux("list-clients", "-F", "#{session_name}") == "board-2", "click on board 2: the window did not switch, or a second one appeared")
     # a click in a normal tab still selects it (tmux default), and the bar never takes the focus
-    panes = dict(l.split() for l in tmux("list-panes", "-t", "=board-2:", "-F", "#{@label} #{pane_id}").splitlines())
-    left, ptop = tmux("display", "-p", "-t", panes["T3"], "#{pane_left} #{pane_top}").split()
-    click(int(left) + 5, int(ptop) + 5)
-    wait_for(lambda: tmux("display", "-p", "-t", panes["T3"], "#{pane_active}") == "1", "a click in a tab no longer selects it")
-    click(4, top)                      # back to the first board
-    wait_for(lambda: where("SIDEBAR") == "board", "click on board 1: the live panes did not come back")
-    bar = tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{pane_active}")
-    if bar != "0": raise SystemExit("    the bar took the focus")
-finally:
-    os.kill(pid, 9)
+    pane, left, ptop = next(l.split()[1:] for l in tmux("list-panes", "-t", "=board-2:", "-F", "#{@label} #{pane_id} #{pane_left} #{pane_top}").splitlines() if l.startswith("T3 "))
+    window.click(int(left) + 5, int(ptop) + 5)
+    window.wait(lambda: tmux("display", "-p", "-t", pane, "#{pane_active}") == "1", "a click in a tab no longer selects it")
+    window.click(4, top)                      # back to the first board
+    window.wait(lambda: live("SIDEBAR") == "board", "click on board 1: the live panes did not come back")
+    if live("SIDEBAR", "#{pane_active}") != "0": raise SystemExit("    the bar took the focus")
 PYTHON
 }
 
@@ -471,72 +407,42 @@ test_lock_does_not_restore_a_layout_of_other_panes() {
   assert_eq "$(tmux list-panes -t board -F '#{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height}')" "$before" 'nothing was shuffled' &&
   assert_eq "$(tmux display -p -t $sb '#{pane_left} #{pane_width}')" "0 30" bar-in-place
 }
-test_layout_change_saves_before_the_lock_looks() {
-  t_env; trap t_teardown EXIT
-  local f; for f in "$(sed -n '/^finish() {/p' "$ROOT/layout.sh")" "$(sed -n '/^  resize) /,/;;/p' "$ROOT/layout.sh")"; do
-    [[ ${f%%lock.sh\" save*} != *"@lock_busy 0"* ]] || { print "lock released before the save: $f"; return 1; }
-  done
+# the lock looks at the worst moment, right before a change saves the new layout: it must leave the change alone
+test_lock_looking_during_a_layout_change_reverts_nothing() {
+  t_env; trap t_teardown EXIT; local log=$TMUX_TMPDIR/log APP p
+  app_copy lock "lay() { tmux display -p -t \"=\$BOARD:\" '#{window_layout}'; }; [[ \$1 == save ]] && { a=\$(lay); $ROOT/lock.sh check; [[ \$(lay) == \$a ]] && print kept >> $log || print reverted >> $log; }"
+  t_tabs; tmux set -p -u -t $(pid_of T2) @shared      # four plain tabs: as many panes in the banner as in the grid, so only the lock's own mark tells a change from a mistake
+  : > $log; "$ROOT/settings.sh" set sidebar.width 34; $APP/layout.sh to banner board
+  assert_eq "$(sort -u $log)|$(tmux show -v -t board @layout)|$(tmux display -p -t $(pid_of SIDEBAR) '#{pane_width}')|$(tmux show -v -t board @lock_busy)" 'kept|banner|34|0' 'another layout, with another width of the bar' || return 1
+  : > $log; "$ROOT/settings.sh" set sidebar.width 26; $APP/layout.sh resize board; assert_eq "$(sort -u $log)|$(tmux display -p -t $(pid_of SIDEBAR) '#{pane_width}')|$(tmux show -v -t board @lock_busy)" 'kept|26|0' 'another width of the bar'
 }
 
 # ---- the wheel over the boards bar or a placeholder does nothing (copy-mode would freeze them); tabs keep the tmux default
 test_wheel_over_the_bar_does_not_enter_copy_mode() {
   two; trap t_teardown EXIT
-  local k=$(tmux list-keys -T root WheelUpPane)
-  assert_has "$k" '#{==:#{@label},SIDEBAR}' bar && assert_has "$k" '#{@slot}' placeholders || return 1
-  # everywhere else: exactly what tmux binds by default (checked on a bare server)
-  local bare=$(mktemp -d $TMUX_TMPDIR/bare.XXXX)/s   # its own socket, by name
-  local def=$(tmux -S $bare new-session -d -s x; tmux -S $bare list-keys -T root WheelUpPane; tmux -S $bare kill-server)
-  local part; for part in alternate_on pane_in_mode mouse_any_flag 'send-keys -M' 'copy-mode -e'; do
-    assert_has "$def" "$part" "tmux default has $part" && assert_has "$k" "$part" "default kept: $part" || return 1
-  done
-  WS="$ROOT/ws.sh" /usr/bin/python3 -I - <<'PYTHON' || return 1
-import fcntl, os, pty, select, struct, subprocess, termios, time
-pid, terminal = pty.fork()
-if pid == 0:
-    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 63, 202, 0, 0))
-    os.environ["TERM"] = "xterm-256color"
-    os.execvp("tmux", ["tmux", "attach", "-t", "=board-2"])
-def tmux(*args):
-    return subprocess.run(["tmux", *args], capture_output=True, text=True).stdout.strip()
-def drain(seconds):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        if select.select([terminal], [], [], 0.1)[0]:
-            try: os.read(terminal, 65536)
-            except OSError: return
-def wheel(pane):
-    left, top = map(int, tmux("display", "-p", "-t", pane, "#{pane_left} #{pane_top}").split())
-    for _ in range(3):
-        os.write(terminal, f"\033[<64;{left + 4};{top + 4}M".encode()); drain(0.15)
-    drain(0.6)
-def mode(pane):
-    return tmux("display", "-p", "-t", pane, "#{pane_in_mode}")
-def pane(session, what):
-    return tmux("list-panes", "-t", f"={session}:", "-f", what, "-F", "#{pane_id}").splitlines()[0]
-try:
-    end = time.monotonic() + 12
-    while time.monotonic() < end and tmux("list-clients", "-F", "#{session_name}") != "board-2": drain(0.2)
-    end = time.monotonic() + 12   # the attach hook brings the live panes to board-2
-    while time.monotonic() < end and tmux("list-panes", "-a", "-f", "#{==:#{@shared},SIDEBAR}", "-F", "#{session_name}") != "board-2": drain(0.2)
-    drain(1.0)
-    bar = pane("board-2", "#{==:#{@shared},SIDEBAR}")
-    wheel(bar)
-    if mode(bar) != "0": raise SystemExit("    the wheel put the boards bar in copy-mode")
-    tab = pane("board-2", "#{==:#{@label},T3}")
-    wheel(tab)
-    if mode(tab) != "1": raise SystemExit("    the wheel no longer scrolls a tab (tmux default lost)")
-    # a placeholder: board-2's dashboard slot once the live panes are back on board
-    subprocess.run([os.environ["WS"], "place", "board"]); drain(0.5)
-    ph = pane("board-2", "#{==:#{@slot},DASHBOARD}")
-    wheel(ph)
-    if mode(ph) != "0": raise SystemExit("    the wheel put a placeholder in copy-mode")
-finally:
-    os.kill(pid, 9)
+  W switch board-2 ""; /usr/bin/python3 -I - "$ROOT" <<'PYTHON'
+import subprocess, sys; sys.path.insert(0, sys.argv[1] + "/tests"); from client import Client, tmux
+pane = lambda what: tmux("list-panes", "-t", "=board-2:", "-f", what, "-F", "#{pane_id}").splitlines()[0]
+mode = lambda p: tmux("display", "-p", "-t", p, "#{pane_in_mode}")
+def wheel(p):
+    left, top = map(int, tmux("display", "-p", "-t", p, "#{pane_left} #{pane_top}").split())
+    for _ in range(3): window.mouse(64, left + 3, top + 3)
+def ignores(p, what):
+    wheel(p); window.drain(0.5)
+    if mode(p) != "0": raise SystemExit(f"    the wheel put {what} in copy-mode")
+with Client("board-2") as window:
+    window.drain(0.3)
+    ignores(pane("#{==:#{@shared},SIDEBAR}"), "the boards bar")
+    tab = pane("#{==:#{@label},T3}"); wheel(tab)
+    window.wait(lambda: mode(tab) == "1", "the wheel no longer scrolls a tab (tmux default lost)", 4)
+    subprocess.run([sys.argv[1] + "/ws.sh", "place", "board"])      # a placeholder: board-2's dashboard slot once the live panes are back on board
+    window.wait(lambda: tmux("list-panes", "-t", "=board-2:", "-f", "#{==:#{@slot},DASHBOARD}", "-F", "x"), "no placeholder")
+    ignores(pane("#{==:#{@slot},DASHBOARD}"), "a placeholder")
 PYTHON
 }
 
 # ---- update on disk: a dashboard / bar that restarts while the checkout is half written (mt.zsh not there yet) tries again
-test_half_updated_checkout_does_not_leave_a_broken_dashboard() {
+test_half_updated_checkout_does_not_leave_a_broken_dashboard() {      # slow
   t_setup; trap t_teardown EXIT
   local d=$TMUX_TMPDIR/half log=$TMUX_TMPDIR/half.log p q i
   mkdir -p $d; cp "$ROOT"/*.sh "$ROOT"/*.py "$ROOT"/*.json $d/     # everything but mt.zsh
@@ -570,7 +476,7 @@ test_board_add_rm_target_the_board_you_are_on() {
 }
 
 # ---- window resize: the bar goes back to its width and the three grid columns share the correction (not T1 alone)
-test_grid_columns_keep_their_share_on_window_resize() {
+test_grid_columns_keep_their_share_on_window_resize() {      # slow
   t_setup; trap t_teardown EXIT
   cols() { print -r -- "$(tmux display -p -t $(pid_of T1) '#{pane_width}') $(tmux display -p -t $(pid_of DASHBOARD) '#{pane_width}') $(tmux display -p -t $(pid_of T3) '#{pane_width}')"; }
   local a b c
@@ -593,7 +499,7 @@ test_grid_columns_keep_their_share_on_window_resize() {
 
 # ---- migration, the shape of the real boards on 2026-12-01: a board with no T2 / T4 (dashboard = whole middle column),
 # a plain tab where `crmdash -w` was typed by hand, an original CRM box, sessions that are not boards, two windows attached
-test_adopt_real_shape_two_windows_and_other_sessions() {
+test_adopt_real_shape_two_windows_and_other_sessions() {      # slow
   t_env; t_old_board board; t_old_board board-2; t_old_board board-3; trap t_teardown EXIT
   tmux new-session -d -s 10 -x 202 -y 59 -c /tmp 'sleep 600'; tmux set -p -t "=10:" @state review
   tmux kill-pane -t $(pid_of T2); tmux kill-pane -t $(pid_of T4); BOARD=board "$ROOT/relabel.sh"; BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null
@@ -603,8 +509,7 @@ test_adopt_real_shape_two_windows_and_other_sessions() {
   tmux send-keys -t $hand "'$ROOT/crmdash.sh' -w" Enter
   for i in {1..50}; do [[ -n $(pgrep -P $(tmux display -p -t $hand '#{pane_pid}')) ]] && break; sleep 0.1; done
   busy $(pid_of T1); busy $(pid_of T3 board-3)
-  attach board-3 25; attach board 25
-  for i in {1..40}; do [[ $(tmux list-clients -F x | wc -l) -eq 2 ]] && break; sleep 0.1; done
+  window board-3; window board
   local c1=$(tmux list-clients -F '#{client_name} #{session_name}' | sort)
   local tabs=$(tmux list-panes -a -F '#{session_name} #{pane_id} #{pane_pid} #{@label}' | awk '$4 != "DASHBOARD" && !($1=="board-3" && $4=="T2")' | sort)
   local other=$(tmux list-panes -t "=10:" -F '#{pane_id} #{pane_pid} #{pane_width} #{pane_height} #{@label}#{@slot}#{@shared}')
@@ -636,7 +541,7 @@ test_adopt_real_shape_two_windows_and_other_sessions() {
 # ---- the second click may land anywhere on the red "✕ Close?" (10 columns), not only on its last 3
 
 # ---- a click on a board that is still being laid out waits for the layout (2026-12-23: the bar and the dashboard ended in hidden windows)
-test_switch_during_a_layout_change_waits() {
+test_switch_during_a_layout_change_waits() {      # slow
   two; trap t_teardown EXIT
   local mode i b k
   for mode in banner grid; do

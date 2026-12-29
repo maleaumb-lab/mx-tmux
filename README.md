@@ -162,7 +162,14 @@ An agent that produced a file, or you from any tab, runs:
 - Tests: `MT_VIEW_NOOPEN=1` never opens a window or an app (the command goes to `state/view/window.log`), never asks macOS anything and never notifies unless `MT_NOTIFY_LOG` is set; a server started that way says so in `server.json`, and every later command for it (a tmux hook included) follows. `MT_VIEW_GEOM=<json>` stands in for the Terminal window and the screens; the native viewer is used only when `MT_VIEWER_APP` names one (a test stands in for it by asking `/api/shell` itself); `MT_VIEW_IDLE` / `MT_VIEW_WAIT` replace the 30 min and the 10 min (seconds).
 
 ## Tests
-`tests/run.sh [file-filter] [test-filter]` runs everything on an isolated tmux server with temporary settings and state (never the live board). Tests run five at a time (`MT_JOBS`), each in its own process; a failed one is tried once more alone (`FLAKY` if it then passes); `MT_TIMES=<file>` writes the time of each.
+`tests/run.sh [file-filter] [test-filter]` runs everything on an isolated tmux server with temporary settings and state (never the live board). Each test is its own process, several run at once (`MT_JOBS`, 1 to 64; without it, one per processor core).
+- `tests/run.sh --fast`: for everyday changes, without the tests marked `# slow`, the native programs and the time limits.
+- `tests/run.sh`: everything. Run it before a push.
+- `tests/run.sh --native`: the settings window and the hover helper, built from this checkout (never the installed ones). `tests/run.sh --perf`: the time limits, one at a time.
+
+A test that cannot run on this Mac (no compiler, font or Pillow) is reported as skipped, with the reason. A failed test is tried once more on its own: if it then passes it is reported as flaky, and the output of both attempts is kept (the folder is named at the end; `MT_RESULTS=<folder>` always keeps it). A test that gives no result, or still runs after 180 s (`MT_LIMIT`), is a failure. `MT_TIMES=<file>` writes the time of each.
+
+Writing one: `t_tabs` makes a light board (real panes, sizes, options, keys and hooks, nothing running in the bar and the dashboard) in a third of the time of `t_setup`, the real one; `till` / `sees` wait for something instead of a fixed `sleep`; `tests/client.py` is a real window with a mouse; rules without tmux go in a Python `unittest` (`tests/test_view_rules.py`).
 
 ## Files
 | File | Role |
@@ -187,7 +194,7 @@ An agent that produced a file, or you from any tab, runs:
 | `app/notifier/` | notifier apps (`build.sh`): post the banners as their own app so the left icon is the board's or the CRM's logo; run click / button commands |
 | `mt_state.py` | state files, pane options, and alerts shared by the hooks |
 | `state-hook.py` | Claude Code hook (global `~/.claude/settings.json`): writes `state/<pane>` = working / input / review |
-| `crm_box.py`, `crmdash.sh`, `crm-popup.sh` | CRM outreach goals vs done, human checks, monthly cost (no Claude, reads the local CRM) |
+| `crmdash.sh` | the panels box of a board (T2, and `Ctrl-b C`): draws `panels.py` every 15 s; `q` leaves a plain shell |
 | `name.sh`, `rename.py`, `name_prompt.py` | names (tab `@name`, board `@task_name`), rename box, Haiku prompt + clean-up |
 | `app/settings/` | settings window (SwiftUI, `--selftest`, `--snapshot <section> out.png`) |
 | `tabs.sh` | + / ✕ / − (minimize, restore) / ⇱ actions |

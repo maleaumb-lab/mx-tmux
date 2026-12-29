@@ -3,7 +3,7 @@ PV() { MT_PREVIEW_DIR=$PD BOARD_DIR=/tmp "$ROOT/preview.sh" "$@"; }
 pt() { command tmux -S $PD/tmux-$UID/default "$@"; }
 p_setup() { t_env; PD=$(mktemp -d /tmp/mt-preview.XXXXXX); }
 p_teardown() { [[ $PD == /tmp/mt-preview.* ]] && { PV stop >/dev/null 2>&1; rm -rf $PD; }; t_teardown; }
-test_preview_board_from_start_to_stop() {
+test_preview_board_from_start_to_stop() {      # slow
   p_setup; trap p_teardown EXIT
   assert_has "$(PV up)" "tmux -S $PD/tmux-$UID/default attach -t board" 'prints the attach command' || return 1
   tmux ls >/dev/null 2>&1 && { print "    the default server of this environment was started"; return 1; }
@@ -27,7 +27,7 @@ test_preview_board_from_start_to_stop() {
   assert_eq "$(pt show -pv -t $t1 window-style)" "bg=default,fg=default" 'full again' || return 1
   assert_has "$(pt list-keys -T prefix L)" "preview.sh" 'Ctrl-b L' && assert_not_has "$(pt list-keys -T root MouseDown1Control5)" "open -a" 'still the text menu after a restyle' || return 1
   pt set -p -t $t5 @ack 1; PV alert; assert_eq "$(pt show -pv -t $t5 @ack)" 0 'alert raised again' || return 1
-  pt send-keys -t $t1 C-c; sleep 1.5      # leaving a mock = a shell again: no look
+  pt send-keys -t $t1 C-c; till 8 '[[ $(pt show -pv -t $t1 @llm) == shell && -z $(pt show -pv -t $t1 window-style) ]]'      # leaving a mock = a shell again: no look
   assert_eq "$(pt show -pv -t $t1 @llm)" shell 'mock left' && assert_eq "$(pt show -pv -t $t1 window-style)" "" 'look gone' || return 1
   assert_has "$(PV stop)" "stopped" stop || return 1
   [[ ! -e $PD ]] || { print "    $PD left behind"; return 1; }

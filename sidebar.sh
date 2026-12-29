@@ -24,7 +24,7 @@ YL=$'\e[38;5;220m'; DIM=$'\e[38;5;250m'
 zmodload -F zsh/files b:zf_mv b:zf_rm 2>/dev/null
 typeset -A GIT_ASKED; GIT_ON=true; MAP=""; LASTMAP=$'\x00'
 load2() {  # the bar's own switches (one more settings read, only when the settings change)
-  GIT_ON=$("$R/settings.sh" get git.enabled)
+  GIT_ON=$("$R/settings.sh" get git.enabled </dev/null)
   [[ $GIT_ON == false ]] && zf_rm -f $SD/git.board*(N) 2>/dev/null
   true
 }
@@ -63,7 +63,7 @@ bgcode() {  # tmux colour name of a fill shade -> SGR background
   case $1 in colour<->) print -r -- "48;5;${1#colour}" ;; *) print -r -- "48;5;235" ;; esac
 }
 load() {  # one settings read (2 extra for the shades), again only when the settings file changes
-  local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.highlight colours.input colours.review colours.working alerts.enabled alerts.input.fill alerts.input.blink alerts.review.fill alerts.review.blink llm_look.enabled)}")
+  local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.highlight colours.input colours.review colours.working alerts.enabled alerts.input.fill alerts.input.blink alerts.review.fill alerts.review.blink llm_look.enabled </dev/null)}")
   HI=$'\e[1;38;'"$(mt_sgr "$v[1]" '5;220')m"
   IN=$'\e[1;38;'"$(mt_sgr "$MT_LOOK[claude.ask]" '5;196')m"      # the red of the mascot that needs you
   mt_review "$v[3]"; RV=$'\e[1;38;'"$(mt_sgr "$REPLY" '5;75')m"; WK=$'\e[38;'"$(mt_sgr "$v[4]" '5;41')m"
@@ -71,7 +71,7 @@ load() {  # one settings read (2 extra for the shades), again only when the sett
   RVF=${RV/1;/}      # the same blue, not bold (bold smears the mascot)
   LCA=$'\e[38;'"$(mt_sgr "$MT_LOOK[claude.ask]" '5;196')m"
   LCL=$'\e[38;'"$(mt_sgr "$MT_LOOK[claude.acc]" '5;173')m"; LCX=$'\e[38;'"$(mt_sgr "$MT_LOOK[codex.acc]" '5;255')m"
-  SH_input=$'\e['"$(bgcode "$("$R/settings.sh" shade input)")m"; SH_review=$'\e['"$(bgcode "$("$R/settings.sh" shade review)")m"
+  SH_input=$'\e['"$(bgcode "$("$R/settings.sh" shade input </dev/null)")m"; SH_review=$'\e['"$(bgcode "$("$R/settings.sh" shade review </dev/null)")m"
 }
 status() {  # status <status> <seen> : ST_T its text, ST_C its colour ("" = grey), ST_BG the row's tint
   local st=$1 seen=$2 hot=0; ST_T="" ST_C=$G ST_BG=""
@@ -129,6 +129,7 @@ usage_row() {  # usage_row <line of USE> <width> : "lim|<name>|<percent>|<reset 
   local tail=" ${(l:3:)p}% "; fit "$left" $(( W - ${#t} - 6 - ${#tail} ))
   REPLY="${t}${c}${(l:$n::█:)}"$'\e[38;5;240m'"${(l:$(( 6 - n ))::░:)}${N}${tail}${G}${REPLY}"
 }
+[[ -n $MT_SEED ]] && RANDOM=$MT_SEED      # tests only: the same whistles every time
 FACE=$MT_LOOK[claude.mark] STEP=0 FACE_END=0; typeset -a FACE_AT PLAY   # the face of the working Claude tabs, when it changes, where they are drawn
 face() {  # the next face once the time of this one is over (MT_ANIM); only the mascots are redrawn. Nothing works: the normal face
   local y o=""
@@ -139,7 +140,7 @@ face() {  # the next face once the time of this one is over (MT_ANIM); only the 
     (( EPOCHREALTIME < FACE_END )) && return 0
     (( STEP++ ))
     if (( STEP > $#PLAY )); then      # a new round
-      STEP=1; if (( $#PLAY && RANDOM % ${MT_WHISTLE_ODDS:-10} == 0 )); then PLAY=($MT_WHISTLE); else PLAY=($MT_ANIM); fi
+      STEP=1; if (( $#PLAY && RANDOM % 10 == 0 )); then PLAY=($MT_WHISTLE); else PLAY=($MT_ANIM); fi
     fi
     FACE=${PLAY[STEP]%:*}; FACE_END=$(( EPOCHREALTIME + ${PLAY[STEP]##*:} ))
     for y in $FACE_AT; do o+=$'\e['"$y;3H${FACE_C}${FACE}${N}"; done

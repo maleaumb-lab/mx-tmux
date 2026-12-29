@@ -1,6 +1,6 @@
 # Panels box: up to 3 panels, each the output of a configured command. No board needed, only panels.py.
 P() { MT_PANELS=$TP/p.json MT_STATE=$TP/st /usr/bin/python3 -I "$ROOT/panels.py" "$@" | sed $'s/\x1b\\[[0-9;]*m//g'; }
-tp_setup() { TP=$(mktemp -d /tmp/mt-test.panels.XXXXXX); }
+tp_setup() { mkdir -p ${MT_TEST_BASE:-/tmp}; TP=$(mktemp -d ${MT_TEST_BASE:-/tmp}/mt-test.panels.XXXXXX); }
 tp_end() { rm -rf "$TP"; }
 
 test_no_config_says_how_to_start() {

@@ -1,11 +1,10 @@
-S() { "$ROOT/settings.sh" "$@"; }
 LY() { "$ROOT/layout.sh" "$@"; }
 tiles() { tmux list-panes -t ${1:-board} -f '#{==:#{pane_floating_flag},0}' -F '#{@label} #{pane_id}' | sort; }
-geo() { tmux display -p -t $1 '#{pane_left} #{pane_top} #{pane_width} #{pane_height}'; }
 win() { tmux display -p -t ${1:-board} '#{window_width} #{window_height}'; }
+heights() { tmux list-panes -t board -F '#{pane_left} #{@label}' | awk '$2 ~ /^T/ {n[$1]++} END {for (x in n) print x, n[x]}' | sort -n | cut -d' ' -f2 | tr '\n' ' '; }      # tabs per column
 grow() { local i; for i in {1..$1}; do BOARD=${2:-board} "$ROOT/tabs.sh" add "$(pid_of T1 ${2:-board})" >/dev/null; done; }
 test_banner_geometry() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   grow 1; LY to banner board || return 1
   read W H <<< "$(win)"; read l t w h <<< "$(geo $(pid_of DASHBOARD))"
   assert_eq "$((t + h))" "$H" bottom && assert_eq "$l $((l + w))" "$(x0) $W" 'full width of the content area (after the boards bar)' && assert_eq "$h" 11 height || return 1
@@ -40,13 +39,16 @@ test_switch_keeps_panes_and_label_order() {
   assert_eq "$(tiles)" "$labels" labels-grid
 }
 test_banner_add_close_rules() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   LY to banner board || return 1
   BOARD=board "$ROOT/tabs.sh" add $(pid_of T2) >/dev/null
   read l2 _ _ _ <<< "$(geo $(pid_of T2))"; read l5 _ _ _ <<< "$(geo $(pid_of T5))"
-  assert_eq "$l5" "$l2" under-t2 || return 1
-  grow 5; assert_eq "$(tiles | grep -c '^T')" 8 max8 && assert_eq "$(tmux show -v -t board @can_add)" 0 can-add-0 || return 1
-  assert_eq "$(BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null; tmux show -v -t board @lock_busy)" 0 'a refused ninth leaves the lock on' || return 1
+  assert_eq "$l5" "$l2" under-t2 || return 1      # 1, 2, 1 tabs: `board add` takes the shortest column, twice
+  local i; for i in 1 2; do assert_eq "$(BOARD=board "$ROOT/board.sh" add 2>&1)" '' 'nothing printed' || return 1; done
+  assert_eq "$(tiles | sed -n 's/^\(T[0-9]*\) .*/\1/p' | tr '\n' ' ')$(heights)" "T1 T2 T3 T4 T5 T6 2 2 2 " 'two in every column' || return 1
+  grow 2; assert_eq "$(tiles | grep -c '^T') $(tmux show -v -t board @can_add)" '8 0' 'eight: full' || return 1
+  local eight=$(tiles); BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null; BOARD=board "$ROOT/board.sh" add >/dev/null
+  assert_eq "$(tiles)|$(tmux show -v -t board @lock_busy)" "$eight|0" 'a ninth is refused, by either way, and leaves the lock free' || return 1
   for i in {1..7}; do close2 $(tiles | grep '^T' | tail -1 | awk '{print $2}') >/dev/null; done
   assert_eq "$(tiles | grep -c '^T')" 1 one-left && assert_eq "$(tmux show -p -v -t $(pid_of T1) @closable)" 0 last-not-closable || return 1
   BOARD=board BOARD_BG=1 "$ROOT/board.sh" >/dev/null 2>&1; assert_eq "$(tiles | grep -c '^T')" 1 'opening the board again does not refill it'
@@ -74,11 +76,9 @@ test_layout_menu_and_switch_command() {
 
 # a drag of the pop-up starts with a resize-pane: no lock check then (the drag would wait for it); a tile still gets one
 test_popup_drag_does_not_wait_for_the_lock() {
-  t_setup; trap t_teardown EXIT; export BOARD=board; local b k
-  "$ROOT/tabs.sh" view $(pid_of T1); b=$(tmux list-panes -t '=board:' -f '#{pane_floating_flag}' -F '#{pane_id}')
-  k=$(tmux show-hooks -t board after-resize-pane); assert_has "$k" 'lock.sh' 'the check is there' || return 1
-  assert_has "$k" 'pane_floating_flag' 'guarded' || return 1
-  tmux set-hook -t board after-resize-pane "if -F '#{pane_floating_flag}' '' 'set -g @checked 1'"      # the same guard, a command that can be seen
-  tmux resize-pane -t $b -x 60; assert_eq "$(tmux show -gv @checked 2>/dev/null)" '' 'not for the pop-up' || return 1
-  tmux resize-pane -t $(pid_of SIDEBAR) -x 28; assert_eq "$(tmux show -gv @checked 2>/dev/null)" 1 'for a tile'
+  t_env; trap t_teardown EXIT; export BOARD=board; local b APP log=$TMUX_TMPDIR/log; app_copy lock "print -r -- \"\$1\" >> $log"
+  ROOT=$APP t_tabs; $APP/tabs.sh view $(pid_of T1); b=$(tmux list-panes -t '=board:' -f '#{pane_floating_flag}' -F '#{pane_id}')
+  local w=$(tmux display -p -t $b '#{pane_width}'); : > $log; tmux resize-pane -t $b -x 60; sleep 0.4
+  (( $(tmux display -p -t $b '#{pane_width}') < w )) || { print '    the pop-up was not resized'; return 1; }; assert_eq "$(<$log)" '' 'not for the pop-up' || return 1
+  tmux resize-pane -t $(pid_of SIDEBAR) -x 28; till 5 '[[ -s $TMUX_TMPDIR/log ]]'; assert_eq "$(<$log)|$(tmux display -p -t $(pid_of SIDEBAR) '#{pane_width}')" 'check|30' 'for a tile, and the bar goes back to its width'
 }

@@ -76,7 +76,7 @@ typeset -ga MT_ANIM=() MT_WHISTLE=(); typeset -gA MT_FACE=()
     $'\U10CA7D\U10CA7E\U10CA7F:0.25' $'\U10CA80\U10CA81\U10CA82:0.25' $'\U10CA7D\U10CA7E\U10CA7F:0.25' $'\U10CA80\U10CA81\U10CA82:0.25' "$MT_LOOK[claude.mark]:0.4"
     $'\U10CA83\U10CA84\U10CA85:0.25' $'\U10CA86\U10CA87\U10CA88:0.25' $'\U10CA83\U10CA84\U10CA85:0.25' $'\U10CA86\U10CA87\U10CA88:0.25' "$MT_LOOK[claude.mark]:0.9"
     $'\U10CA56\U10CA57\U10CA58:0.4' "$MT_LOOK[claude.mark]:0.8" )
-  MT_WHISTLE=( $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' "$MT_LOOK[claude.mark]:0.6" )   # now and then after a round: one time in MT_WHISTLE_ODDS (about once a minute)
+  MT_WHISTLE=( $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' "$MT_LOOK[claude.mark]:0.6" )   # now and then after a round: one time in ten (about once a minute)
 }
 # Which model runs in a tab, one rule for the title bar, the tab colours, the dashboard and the boards bar:
 #   tagged (@llm = claude | codex, set by ▷ and by the hooks): yes while ▷ owns the tab (@llm_run) or anything but a shell

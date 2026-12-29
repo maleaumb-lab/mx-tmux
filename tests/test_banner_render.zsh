@@ -1,4 +1,3 @@
-S() { "$ROOT/settings.sh" "$@"; }
 stub_crm() {  # fixed compact CRM output, no real CRM involved
   export MT_CRM_CMD=$TMUX_TMPDIR/crm_stub.sh
   print -r -- $'#!/bin/zsh\nprint " TODAY"\nprint " Calls   5/20  25%"\nprint " Emails    13/30  43%"\nprint " Sig·A    0/10   0%"\nprint " Sig·B   0/10   0%"\nprint " WEEK LI 26/100 · Mail 26/180 · CIM 1/50 · Auto 0/50 · and a long tail to force truncation in narrow windows"\nprint " NEEDS YOU 4"\nprint " COST November 23.95 €"' > $MT_CRM_CMD

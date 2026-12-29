@@ -31,9 +31,9 @@ job_end() {  # job_end <job> : waits for the end of a feedback, prints "state|ms
 }
 fake_tab() { # fake_tab <label> <state> [note] : a tab whose program writes what is typed into $GOT; sets PANE
   PANE=$(pid_of $1); GOT=$TMUX_TMPDIR/typed; : > $GOT
-  tmux respawn-pane -kt "$PANE" "cat > $GOT"
+  tmux respawn-pane -kt "$PANE" "exec cat > $GOT"
   tmux set -p -t "$PANE" @state $2; print "$2|0|$3" > $MT_STATE/${PANE#%}
-  sleep 0.2
+  till 5 '[[ $(tmux display -p -t $PANE "#{pane_current_command}") == cat ]]'
 }
 
 test_viewer_serves_registered_files_by_id_only() {
@@ -191,7 +191,7 @@ test_viewer_reload_follows_the_file() {
   assert_has "$(C "$BASE/content/$ID?t=$TOK" | jq -r .html)" "no longer there" 'says so'
 }
 
-test_viewer_server_ends_by_itself_when_unused() {
+test_viewer_server_ends_by_itself_when_unused() {      # slow
   t_env; trap vw_end EXIT; vw_env 1.5
   print x > $DOCS/a.txt; vw_open $DOCS/a.txt || return 1
   local pid=$(jq -r .pid $MT_STATE/view/server.json) i
@@ -206,7 +206,7 @@ test_viewer_server_ends_by_itself_when_unused() {
   [[ $TOK != $old ]] || { print "token reused"; return 1; }
 }
 
-test_viewer_feedback_is_typed_into_the_idle_tab() {
+test_viewer_feedback_is_typed_into_the_idle_tab() {      # slow
   export MT_VIEW_NOOPEN=1; t_setup; trap vw_end EXIT; vw_env 120 20
   fake_tab T1 working
   print '# notes' > $DOCS/notes.md
@@ -227,7 +227,7 @@ test_viewer_feedback_is_typed_into_the_idle_tab() {
   assert_eq "$(post feedback '{"text":"  "}' | jq -r .msg)" "Not sent: empty." 'empty text'
 }
 
-test_viewer_feedback_never_goes_to_a_permission_prompt_shell_or_dead_tab() {
+test_viewer_feedback_never_goes_to_a_permission_prompt_shell_or_dead_tab() {      # slow
   export MT_VIEW_NOOPEN=1; t_setup; trap vw_end EXIT; vw_env 120 2
   print x > $DOCS/a.txt
   fake_tab T1 input permission
@@ -287,21 +287,11 @@ test_viewer_settings() {
 }
 
 rect() { /usr/bin/python3 -I -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import view; print(*view.place_rect(*json.loads(sys.argv[2])))' "$ROOT" "$1"; }
-test_viewer_rectangle_over_the_tab() {
-  local scr='[[0,25,1728,1050]]' win='[100,50,1010,638]'      # 202 x 61 cells of 5 x 10 points under a 28 point title bar
-  assert_eq "$(rect "[\"tab\",$win,[101,10,100,51,202,61],$scr]")" "605 178 560 640" 'narrow tab: minimum size from its top-left' || return 1
-  assert_eq "$(rect "[\"tab\",[0,25,1728,1050],[0,0,150,61,202,61],$scr]")" "0 53 1283 1022" 'the tab rectangle, below the title bar' || return 1
-  assert_eq "$(rect "[\"window\",$win,[101,10,100,51,202,61],$scr]")" "100 50 1010 640" 'whole Terminal window (minimum height)' || return 1
-  assert_eq "$(rect "[\"tab\",[900,500,828,575],[100,30,102,31,202,61],$scr]")" "1168 435 560 640" 'pushed back inside the screen' || return 1
-  assert_eq "$(rect "[\"tab\",[0,25,500,400],[0,0,202,61,202,61],[[0,25,500,400]]]")" "0 25 500 400" 'never larger than the screen' || return 1
-  assert_eq "$(rect "[\"tab\",[2000,100,1000,700],[0,0,101,61,202,61],[[0,25,1728,1050],[1728,0,1920,1080]]]")" "2000 128 560 672" 'stays on the second screen' || return 1
-  assert_eq "$(rect "[\"tab\",$win,[101,10,100,51,202,61],[]]")" "605 178 560 640" 'no screen known: no clamp'
-}
 
 vw_board() {  # a board whose tmux server already knows that nothing may open (its hooks run view.py sync), with a client on it
   export MT_VIEW_NOOPEN=1 MT_NOTIFY_FRONT=Terminal; t_setup; vw_env "$@"
   export MT_NOTIFY_LOG=$TMUX_TMPDIR/notify.log; : > $MT_NOTIFY_LOG
-  (sleep 60 | tmux -C attach -t board >/dev/null 2>&1 &); sleep 0.4
+  (sleep 60 | tmux -C attach -t board >/dev/null 2>&1 &); till 5 '[[ -n $(tmux list-clients -F x) ]]'
   WLOG=$MT_STATE/view/window.log
 }
 wlines() { [[ -f $WLOG ]] && wc -l < $WLOG | tr -d ' ' || print 0; }
@@ -313,22 +303,6 @@ page_on() {   # stands in for the viewer page of $ID: the connection a window ke
   PAGE=$!; swait "shown 1"
 }
 
-test_viewer_show_hide_decision() {
-  local d
-  d() { /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import view; a = sys.argv[2:]; print(view.decide(a[0], a[1], a[2] == "1", a[3] == "1", a[4] == "1"))' "$ROOT" "$@"; }
-  #                 setting state   live selected on_screen
-  assert_eq "$(d tab pending 0 1 1)" show 'its tab is selected: the waiting window shows' || return 1
-  assert_eq "$(d tab pending 0 0 1)" None 'another tab of the board: it waits' || return 1
-  assert_eq "$(d tab shown 1 0 1)" park 'the owner leaves the tab: hidden' || return 1
-  assert_eq "$(d tab shown 1 0 0)" park 'another board: hidden' || return 1
-  assert_eq "$(d tab parked 0 1 1)" show 'back on the tab: shown again' || return 1
-  assert_eq "$(d tab shown 1 1 1)" None 'already there: nothing (no bounce when Terminal gets the focus back)' || return 1
-  assert_eq "$(d tab closed 0 1 1)" None 'closed by the owner: stays closed' || return 1
-  assert_eq "$(d board pending 0 0 1)" show 'board: any tab of the board on screen' || return 1
-  assert_eq "$(d board shown 1 0 0)" park 'board: hidden with its board' || return 1
-  assert_eq "$(d always pending 0 0 0)" show 'always' || return 1
-  assert_eq "$(d always shown 1 0 0)" None 'always: never hidden'
-}
 
 test_viewer_open_waits_and_notifies_once() {
   vw_board; trap vw_end EXIT
@@ -354,7 +328,7 @@ test_viewer_open_waits_and_notifies_once() {
   kill $PAGE 2>/dev/null; true
 }
 
-test_viewer_window_follows_its_tab() {
+test_viewer_window_follows_its_tab() {      # slow
   vw_board; trap vw_end EXIT
   local pane=$(pid_of T3) l t w h want line
   export MT_VIEW_GEOM='{"window":[100,50,1414,882],"screens":[[0,25,1728,1050]],"client":[202,61]}'
@@ -387,7 +361,7 @@ test_viewer_window_follows_its_tab() {
   assert_has "$(tmux list-keys -T prefix V)" "view.py' show" 'Ctrl-b V is bound'
 }
 
-test_viewer_place_and_show_settings() {
+test_viewer_place_and_show_settings() {      # slow
   vw_board; trap vw_end EXIT
   local pane=$(pid_of T3)
   export MT_VIEW_GEOM='{"window":[100,50,1414,882],"screens":[[0,25,1728,1050]],"client":[202,61]}'
@@ -426,36 +400,10 @@ test_viewer_notify_send_carries_the_logo() {
   assert_not_has "$(<$TMUX_TMPDIR/tn.args)" "-execute" 'no click command without --open'
 }
 
-test_viewer_rectangle_on_a_full_screen_terminal() {
-  local scr='[[0,25,1440,875]]' full='[[0,0,1440,900]]' py
-  py() { /usr/bin/python3 -I -c 'import sys, json; sys.path.insert(0, sys.argv[1]); import view; a = json.loads(sys.argv[2]); print(*view.place_rect(*a[:4], full=a[4]))' "$ROOT" "$1"; }
-  # 144 x 60 cells of 10 x 15 points when the window is the whole screen: no title bar to step over
-  assert_eq "$(py "[\"tab\",[0,0,1440,900],[72,20,72,40,144,60],$scr,$full]")" "720 260 720 640" 'full screen: no title-bar offset, bottom row reaches the screen edge' || return 1
-  assert_eq "$(py "[\"tab\",[0,0,1440,900],[0,0,72,60,144,60],$scr,$full]")" "0 0 720 900" 'full screen: the whole height is usable (no menu bar)' || return 1
-  assert_eq "$(py "[\"window\",[0,0,1440,900],[0,0,72,60,144,60],$scr,$full]")" "0 0 1440 900" 'window mode: the whole screen' || return 1
-  assert_eq "$(py "[\"tab\",[0,25,1440,875],[0,0,72,60,144,60],$scr,$full]")" "0 53 720 847" 'a normal window that fills the desktop keeps its title bar' || return 1
-  assert_eq "$(py "[\"tab\",[1440,0,1920,1080],[96,0,96,60,192,60],[[0,25,1440,875],[1440,25,1920,1055]],[[0,0,1440,900],[1440,0,1920,1080]]]")" "2400 0 960 1080" 'full screen on the second display'
-}
 
-test_viewer_browser_choice() {
-  local p
-  p() { /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import view; print(view.pick_browser(sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1"))' "$ROOT" "$@"; }
-  #               setting app chrome
-  assert_eq "$(p auto 1 1)" native 'auto: the native viewer when it is installed' || return 1
-  assert_eq "$(p auto 0 1)" chrome 'auto: else its own Chrome' || return 1
-  assert_eq "$(p auto 0 0)" default 'auto: else the default browser' || return 1
-  assert_eq "$(p native 0 1)" chrome 'native asked, not installed: Chrome' || return 1
-  assert_eq "$(p chrome 1 1)" chrome 'chrome asked' || return 1
-  assert_eq "$(p chrome 1 0)" default 'chrome asked, not installed' || return 1
-  assert_eq "$(p default 1 1)" default 'default asked' || return 1
-  assert_eq "$(p nonsense 1 1)" native 'unknown value = auto' || return 1
-  t_env; trap vw_end EXIT; vw_env
-  print x > $DOCS/a.txt; vw_open $DOCS/a.txt || return 1
-  assert_has "$(<$MT_STATE/view/window.log)" "open -n -a " 'tests without MT_VIEWER_APP never pick an installed viewer app'
-}
 
 shell() { C "$BASE/api/shell?t=$TOK&seq=-1&app=${1:-4242}"; }     # what the viewer app is told (the test stands in for it)
-test_viewer_native_panel_follows_its_tab() {
+test_viewer_native_panel_follows_its_tab() {      # slow
   vw_board; trap vw_end EXIT
   local pane=$(pid_of T3) app=$TMUX_TMPDIR/Viewer.app l t w h want
   mkdir -p $app/Contents/MacOS; print '#!/bin/sh' > $app/Contents/MacOS/MultitaskTmuxViewer; chmod +x $app/Contents/MacOS/MultitaskTmuxViewer
@@ -516,4 +464,9 @@ test_viewer_native_notifier_gets_argument_lists() {
   /usr/bin/python3 -I "$ROOT/notify.py" send --app crm --title "CRM - B&Y Beyond" --message "3 replies" --open "http://127.0.0.1:8000/inbox"
   assert_eq "$(<$TMUX_TMPDIR/nb.args)" "post $MT_STATE/notify/mt-send-crm.json" 'send --app crm' || return 1
   assert_eq "$(jq -c '[.title, .message, .click]' $TMUX_TMPDIR/nb.spec)" '["CRM - B&Y Beyond","3 replies",[["/usr/bin/open","http://127.0.0.1:8000/inbox"]]]' 'its click opens the page'
+}
+test_viewer_never_picks_an_installed_app_in_a_test() {      # (which browser is picked when: test_view_rules.py)
+  t_env; trap vw_end EXIT; vw_env
+  print x > $DOCS/a.txt; vw_open $DOCS/a.txt || return 1
+  assert_has "$(<$MT_STATE/view/window.log)" "open -n -a " 'only the app MT_VIEWER_APP names'
 }

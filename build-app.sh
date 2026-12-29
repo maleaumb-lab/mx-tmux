@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Builds ~/Applications/MultitaskTmux.app, adds a Desktop alias and a Dock icon. Safe to re-run.
 set -e
-R=${0:A:h}; APP="${MT_APP:-$HOME/Applications/MultitaskTmux.app}"; T=$(mktemp -d)
+R=${0:A:h}; APP="${MT_APP:-$HOME/Applications/MultitaskTmux.app}"
 osacompile -o "$APP" "$R/app/MultitaskTmux.applescript"
 MT_APP="$APP" MT_NO_DOCK=1 "$R/icon.sh" "$("$R/settings.sh" get app.icon)"   # draws + installs the chosen icon
 [[ -n $MT_NO_LINKS ]] && { echo "built $APP"; exit 0; }   # tests: app bundle only

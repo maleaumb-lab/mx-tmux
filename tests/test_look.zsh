@@ -1,14 +1,10 @@
-S() { "$ROOT/settings.sh" "$@"; }
-A() { "$ROOT/alerts.sh" "$@"; }
-busy() { tmux respawn-pane -k -t $1 'sleep 600'; sleep 0.2; }   # a tab that runs something (not a shell prompt)
-pv() { tmux show -p -v -t $1 $2 2>/dev/null; }
 title() { tmux display -p -t $1 '#{E:pane-border-format}'; }
 CL='bg=default,fg=default'; CX='bg=#131619,fg=#ececec'
 llm_tab() { busy $1; tmux set -p -t $1 @llm $2; }
 
 # ---- the tab itself (strength full)
 test_look_follows_what_the_tab_runs() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T4) before f
   tmux set -p -t $c @llm claude; A apply; assert_eq "$(pv $c window-style)" "" 'a shell prompt whose tag was left behind has none' || return 1
   tmux set -p -t $c @llm codex \; set -p -t $c @llm_run some-launch; A apply      # still a shell process: ▷ just started it
@@ -38,7 +34,7 @@ test_look_real_launch_and_exit() {
 }
 # ---- alerts on top of the look
 test_look_alert_wins_then_look_returns() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   S set alerts.input.fill true; S set alerts.input.outline true; S set alerts.review.outline true
   local a=$(pid_of T3) b=$(pid_of T4); llm_tab $a claude; llm_tab $b codex
   tmux set -p -t $a @state input; tmux set -p -t $b @state review; A apply
@@ -48,7 +44,7 @@ test_look_alert_wins_then_look_returns() {
 }
 # ---- settings
 test_look_settings_defaults_and_switches() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   assert_eq "$(S get llm_look.enabled)" true default-on && assert_eq "$(S get llm_look.strength)" full default-full || return 1
   local a=$(pid_of T3); llm_tab $a claude; A apply
   S look subtle
@@ -84,14 +80,14 @@ test_look_menu() {
 
 # ---- title bar
 test_look_title_mark_first_and_name_only_when_wide() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local a=$(pid_of T1) b=$(pid_of T3) c=$(pid_of T4) f
   llm_tab $a claude; llm_tab $b codex
   f=$(title $a)
   assert_has "$f" "#[fg=#d97757] $CM#[default]" 'the mascot, no name in a narrow tab' && assert_eq "${f[1,10]}" "#[fg=#d977" 'it comes first' &&
   assert_has "$(title $b)" "#[bg=colour255 fg=colour16 bold] >_ #[default]" 'chatgpt chip' &&
   assert_not_has "$(title $c)" "#d97757" 'shell: none' && assert_not_has "$(title $c)" ">_" 'shell: none' || return 1
-  tmux resize-window -t board -x 320 -y 61; sleep 0.5
+  tmux resize-window -t board -x 320 -y 61; till 5 '(( $(tmux display -p -t '$a' "#{pane_width}") >= 80 ))'
   (( $(tmux display -p -t $a '#{pane_width}') >= 80 )) || { print "tab not wide"; return 1; }
   assert_has "$(title $a)" " $CM Claude#[default]" 'name in a wide tab' && assert_has "$(title $b)" " >_ ChatGPT #[default]" 'name in a wide tab'
 }
@@ -108,7 +104,7 @@ test_look_dashboard_row_names_the_model_in_its_colour() {
   assert_not_has "$d" $'38;2;217;119;87mClaude' 'off: plain' && assert_has "$(tmux capture-pane -p -t $(pid_of DASHBOARD))" "T3 Claude" still-named
 }
 test_look_sidebar_marks_the_model_of_each_tab() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local a=$(pid_of T1) c=$(pid_of T4)
   llm_tab $a claude; llm_tab $c codex
   local f=$("$ROOT/sidebar.sh" frame 30 40)
@@ -116,20 +112,13 @@ test_look_sidebar_marks_the_model_of_each_tab() {
   S set llm_look.enabled false; f=$("$ROOT/sidebar.sh" frame 30 40)
   assert_has "$f" $'\e[38;5;245m'"$CM" 'look off: the mark stays, grey'
 }
-test_preview_settings_button_never_opens_the_real_window() {
-  t_setup; trap t_teardown EXIT
-  assert_has "$(tmux list-keys -T root MouseDown1Control5)" "open -a" 'normal board: the window' && assert_has "$(tmux list-keys -T prefix S)" "open -a" key || return 1
-  MT_TEXT_SETTINGS=1 BOARD=board "$ROOT/style.sh"
-  assert_not_has "$(tmux list-keys -T root MouseDown1Control5)" "open -a" 'preview: text menu' && assert_has "$(tmux list-keys -T root MouseDown1Control5)" "settings.sh" menu &&
-  assert_not_has "$(tmux list-keys -T prefix S)" "open -a" key && assert_has "$(tmux list-keys -T prefix S)" "menu main" key-menu
-}
 test_look_claude_typed_by_hand_with_a_lost_tag() {   # seen on a real board: a running Claude whose @llm says shell
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local a=$(pid_of T3) b=$(pid_of T4)
   # tmux knows a program by its file's name: Claude Code's is its version number (system binaries cannot be copied, so build one)
   print 'int pause(void); int main(void) { for (;;) pause(); }' > $TMUX_TMPDIR/p.c
-  cc -o $TMUX_TMPDIR/2.1.333 $TMUX_TMPDIR/p.c 2>/dev/null && cp $TMUX_TMPDIR/2.1.333 $TMUX_TMPDIR/codex || { print "    (no C compiler: skipped)"; return 0; }
-  tmux respawn-pane -k -t $a "exec $TMUX_TMPDIR/2.1.333"; tmux respawn-pane -k -t $b "exec $TMUX_TMPDIR/codex"; sleep 0.4
+  cc -o $TMUX_TMPDIR/2.1.333 $TMUX_TMPDIR/p.c 2>/dev/null && cp $TMUX_TMPDIR/2.1.333 $TMUX_TMPDIR/codex || { skip 'no C compiler'; return 77; }
+  tmux respawn-pane -k -t $a "exec $TMUX_TMPDIR/2.1.333"; tmux respawn-pane -k -t $b "exec $TMUX_TMPDIR/codex"; till 5 '[[ $(tmux display -p -t '$a' "#{pane_current_command}")$(tmux display -p -t '$b' "#{pane_current_command}") == 2.1.333codex ]]'
   tmux set -p -t $a @llm shell; A apply
   assert_eq "$(tmux display -p -t $a '#{pane_current_command}')" 2.1.333 'named like Claude Code' &&
   assert_eq "$(pv $a window-style)" "$CL" 'claude by its program name' && assert_has "$(title $a)" "$CM" mark &&
@@ -150,9 +139,10 @@ test_dashboard_totals_over_all_boards_and_machine_line() {
 }
 
 # a working Claude's mascot walks looking left and right, winks and whistles, in the bar and in its title; the other tabs keep still
-test_working_mascot_moves() {
-  local f=$(mktemp); MT_WHISTLE_ODDS=2 MT_FACES=$f t_setup
-  source "$ROOT/mt.zsh"; (( $#MT_ANIM )) || { rm -f $f; return 0; }     # the mascot font is not on this Mac
+# (MT_SEED: the random whistle comes in the second round)
+test_working_mascot_moves() {      # slow
+  local f=$(mktemp); MT_SEED=70 MT_FACES=$f t_setup
+  source "$ROOT/mt.zsh"; (( $#MT_ANIM )) || { t_teardown; rm -f $f; skip 'the mascot font is not on this Mac'; return 77; }
   local a=$(pid_of T1) b=$(pid_of T2) sb=$(live SIDEBAR | cut -d' ' -f2) seen="" i s t w
   for i in $a $b; do tmux set -p -t $i @llm claude; tmux set -p -t $i @llm_run 1; done
   tmux set -p -t $a @state working; tmux set -p -t $b @state review; tmux send-keys -t $sb r
@@ -178,7 +168,7 @@ test_working_mascot_moves() {
 # every other state has its own still face, the same in the bar and in the title
 test_mascot_face_per_state() {
   local f=$(mktemp); MT_FACES=$f t_setup
-  source "$ROOT/mt.zsh"; (( $#MT_FACE )) || { rm -f $f; return 0; }
+  source "$ROOT/mt.zsh"; (( $#MT_FACE )) || { t_teardown; rm -f $f; skip 'the mascot font is not on this Mac'; return 77; }
   local a=$(pid_of T1) sb=$(live SIDEBAR | cut -d' ' -f2) k st ack age bar t rc=0
   local fmt=$(tmux show -v -t board pane-border-format)
   tmux set -p -t $a @llm claude; tmux set -p -t $a @llm_run 1

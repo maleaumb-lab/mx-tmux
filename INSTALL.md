@@ -54,6 +54,6 @@ Colours, alerts, layout, default tab type (Claude / Codex / shell): click **⚙ 
 ## 5. Check it works
 ```sh
 cd ~/Developer/MultitaskTmux && tests/run.sh test_panels     # panels, 8 tests, no board needed
-tests/run.sh                                                  # everything, uses its own isolated tmux server (2 to 3 min)
+tests/run.sh --fast                                           # most of it, on an isolated tmux server (1 to 2 min); without --fast: everything
 ```
 Run only one test suite at a time. The tests never touch a running board.

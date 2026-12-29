@@ -1,12 +1,9 @@
+zmodload zsh/datetime
 # The outline of a box: its frame, and the line under the tabs; nothing on the board moves when it blinks.
-S() { "$ROOT/settings.sh" "$@"; }
-A() { "$ROOT/alerts.sh" "$@"; }
-busy() { tmux respawn-pane -k -t $1 'sleep 600'; sleep 0.2; }
-pv() { tmux show -p -v -t $1 $2 2>/dev/null; }
 outline_on() { S set alerts.input.outline true; p=$(pid_of $1); busy $p; tmux set -p -t $p @state input; A apply; }
 edge() { tmux display -p -t "=${1:-board}:" "$(tmux show -v -t board 'status-format[0]')"; }     # the row under the tabs, as tmux works it out
 test_outline_moves_nothing_and_goes_when_acknowledged() {
-  t_setup; trap t_teardown EXIT; local r p before
+  t_tabs; trap t_teardown EXIT; local r p before
   widths() { tmux list-panes -t "=board:" -F '#{@label} #{pane_width} #{pane-scrollbars}'; }
   before=$(widths); outline_on T3; r=$p; outline_on T4
   assert_eq "$(widths)" "$before" 'every box keeps its width, no scrollbar' && assert_eq "$(pv $r pane-border-style)" "fg=colour160" 'the frame of T3' &&
@@ -17,7 +14,7 @@ test_outline_moves_nothing_and_goes_when_acknowledged() {
 
 # the bottom line is always there, as wide as the window, with a ┴ under every border; the focused tab's part has the highlight colour
 test_bottom_line_is_always_there() {
-  t_setup; trap t_teardown EXIT; local W l p want i k
+  t_tabs; trap t_teardown EXIT; local W l p want i k
   plain() { edge | sed 's/#\[[^]]*\]//g'; }
   check() {
     W=$(tmux display -p -t "=board:" '#{window_width}'); l=$(plain); want="${(l:$W::─:)}"
@@ -25,7 +22,7 @@ test_bottom_line_is_always_there() {
     assert_eq "$l" "$want" "$1"
   }
   check 'dashboard at the bottom' || return 1
-  S set layout.banner_height 0; "$ROOT/layout.sh" to banner board; sleep 0.3
+  S set layout.banner_height 0; "$ROOT/layout.sh" to banner board
   tmux select-pane -t $(pid_of T2); check 'three tabs' && [[ $(plain) == *┴*┴*┴* ]] || return 1
   i=$(S get colours.highlight); assert_eq "$(edge | grep -o "$i" | wc -l | tr -d ' ')" 2 'only the focused tab: its line and the ┴ on its left' || return 1
   outline_on T3; check 'with an alert at the right edge' && assert_has "$(edge)" colour160 'alert colour' || return 1
@@ -34,8 +31,8 @@ test_bottom_line_is_always_there() {
 
 # tabs side by side share one line: a strip in the lit tab's colour lies over it, and no other tab changes colour
 strips_now() { tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_left},#{pane_top},#{pane_width},#{pane_height} #{window-style}'; }
-strip_setup() { export MT_ASSUME_ATTACHED=1; t_setup; export BOARD=board;      # (before: the board's own dashboard scans too, and takes the strips off a board nobody looks at)
-  S set layout.banner_height 0; "$ROOT/layout.sh" to banner board; S set alerts.input.blink false; sleep 0.3; R='fg=colour160'
+strip_setup() { export MT_ASSUME_ATTACHED=1; ${1:-t_setup}; export BOARD=board;      # (before: the board's own dashboard scans too, and takes the strips off a board nobody looks at)
+  S set layout.banner_height 0; "$ROOT/layout.sh" to banner board; S set alerts.input.blink false; R='fg=colour160'
   a=$(pid_of T1) b=$(pid_of T2) c=$(pid_of T3); }
 left_of() { tmux display -p -t $1 "#{e|-:#{pane_left},1},0,1,#{e|+:#{pane_height},1} ${2:-$R}"; }
 test_lit_tab_has_its_whole_frame() {
@@ -48,9 +45,57 @@ test_lit_tab_has_its_whole_frame() {
   tmux select-pane -t $c; A apply; assert_eq "$(strips_now)" '' 'the selected tab has its sides itself' || return 1
   tmux select-pane -t $b; A dismiss $c; assert_eq "$(strips_now)" '' 'seen: gone' || return 1
   outline_on T1; assert_eq "$(strips_now | sort -n)" "$(left_of $a; left_of $b)" 'T1 lit: over the line of the bar and that of the selected T2' || return 1
-  tmux resize-pane -Z -t $b; A apply; assert_eq "$(strips_now)" '' 'none over a zoomed tab'
+  tmux resize-pane -Z -t $b; A apply; assert_eq "$(strips_now)" '' 'none over a zoomed tab' || return 1
+  A apply; assert_eq "$(strips_now)|$(tmux display -p -t $b '#{window_zoomed_flag}#{pane_active}')" '|11' 'and it stays zoomed'
 }
-test_strip_blinks_with_its_tab() {
+# a scan that listed the tabs before a change does not write after the scan of that change (it would lay a strip that is over)
+test_slow_scan_does_not_bring_back_an_old_strip() {      # (light board: only the scans of the test)
+  local a b c R gate; strip_setup t_tabs; trap t_teardown EXIT; tmux set-hook -u -t board 'window-pane-changed[71]'
+  tmux select-pane -t $c; outline_on T3; assert_eq "$(strips_now)" '' 'the selected tab has none' || return 1
+  hold_scan || return 1; A dismiss $c & sleep 0.5; rm $gate; wait      # (dismiss waits for the lock)
+  assert_eq "$(strips_now)|$(pv $c pane-border-style)|$(pv $c @al)" '||||' 'seen meanwhile: nothing comes back'
+}
+hold_scan() {  # a scan that saw T3 lit beside T2 and has not written yet; it goes on when $gate is removed
+  gate=$TMUX_TMPDIR/listed; tmux select-pane -t $b; MT_SCAN_GATE=$gate A apply & till 5 '[[ -e $gate ]]'
+}
+# the same when it stalls for longer than the others wait for it (3 s): they go ahead without the lock, and what it writes in the end does not count
+test_scan_stalled_past_the_lock_does_not_bring_back_an_outline() {      # slow
+  local a b c R gate t0; strip_setup t_tabs; trap t_teardown EXIT; tmux set-hook -u -t board 'window-pane-changed[71]'
+  tmux select-pane -t $c; outline_on T3; hold_scan || return 1
+  t0=$EPOCHREALTIME; A dismiss $c; (( EPOCHREALTIME - t0 >= 3 )) && [[ -e $gate ]] || { print '    dismiss did not have to go ahead without the lock'; return 1; }
+  now() { print -r -- "$(strips_now)|$(pv $c pane-border-style)|$(pv $c @lit)|$(pv $c @state)"; }
+  assert_eq "$(now)" '|||review' 'dismissed: plain' || return 1
+  rm $gate; wait; assert_eq "$(now)" '|||review' 'the old scan ends: still plain' || return 1
+  tmux set -p -t $c @ack 0 \; set -p -t $c @state input; A apply; assert_eq "$(now)" "$(left_of $c)|$R|colour160|input" 'and a new question is drawn as ever'
+}
+# 32 tabs ask at once: too much for one tmux command line. All are lit, and a large scan that stalls does not bring back what was dismissed meanwhile
+test_32_alerts_at_once() {      # slow
+  local b i x gate n; local -a ps; t_env; trap t_teardown EXIT; export MT_ASSUME_ATTACHED=1 TMPDIR=$TMUX_TMPDIR; gate=$TMUX_TMPDIR/listed
+  S set alerts.input.fill true; S set alerts.input.outline true; S set alerts.input.blink false
+  for b in board board-2 board-3 board-4; do
+    tmux new-session -d -s $b -x 202 -y 61 'sleep 600'; for i in {1..7}; do tmux split-window -t "=$b:" 'sleep 600' \; select-layout -t "=$b:" tiled; done
+  done
+  ps=($(tmux list-panes -a -F '#{pane_id}')); assert_eq $#ps 32 tabs || return 1
+  all() { for i in $ps; do tmux set -p -t $i @label T1 \; set -p -t $i @state $1 \; set -p -t $i @ack 0; done; }
+  lit() { tmux list-panes -a -f '#{==:#{@label},T1}' -F '#{window-style} #{@lit}' | grep -c '^bg=[^ ]* colour160$'; }
+  left() { print -l $TMPDIR/mt-alerts.*(N) | grep -c .; }
+  all input; A apply; assert_eq "$(lit) $(left)" '32 0' 'all lit, no file left' || return 1
+  all working; A apply; assert_eq "$(lit)" 0 'answered: all plain' || return 1
+  x=$(tmux list-panes -t '=board:' -f '#{==:#{pane_active},0}' -F '#{pane_id}' | head -1); all input
+  MT_SCAN_GATE=$gate A apply & till 5 '[[ -e $gate ]]' || return 1
+  now() { print -r -- "$(lit)|$(pv $x window-style)|$(pv $x pane-border-style)|$(pv $x @lit)|$(tmux list-panes -a -F '#{pane_title}' | grep -c "^mt-strip:$x:")"; }
+  A dismiss $x; [[ -e $gate ]] || { print '    the old scan did not stall long enough'; return 1; }
+  assert_eq "$(now)" '31||||0' 'one dismissed, the others lit' || return 1
+  rm $gate; wait; assert_eq "$(now) $(left)" '31||||0 0' 'the old large scan ends: still plain'
+}
+# another tab is selected: the colours follow at once, by the hook alone (no dashboard scan here)
+test_alert_colours_follow_the_selected_tab_at_once() {
+  local a b c R; strip_setup t_tabs; trap t_teardown EXIT; tmux select-pane -t $b; outline_on T3
+  assert_eq "$(strips_now)" "$(left_of $c)" 'beside the selected tab' || return 1
+  tmux select-pane -t $c; till 1.5 '[[ -z $(strips_now) && -z $(pv $c pane-border-style) ]]'; assert_eq "$(strips_now)|$(pv $c pane-border-style)" '|' 'in it: its title only' || return 1
+  tmux select-pane -t $b; till 1.5 '[[ -n $(strips_now) ]]'; assert_eq "$(strips_now)|$(pv $c pane-border-style)" "$(left_of $c)|$R" 'left: its whole frame again'
+}
+test_strip_blinks_with_its_tab() {      # slow
   local a b c R i; strip_setup; trap t_teardown EXIT; tmux select-pane -t $b; outline_on T3; S set alerts.input.blink true
   A apply; for i in {1..60}; do [[ -f $MT_STATE/blink.phase ]] && break; sleep 0.1; done; sleep 1.2
   local seen="" ids=""; for i in {1..12}; do seen+="$(strips_now | cut -d' ' -f2) "; ids+="$(tmux list-panes -a -f '#{m:mt-strip*,#{pane_title}}' -F '#{pane_id}') "; sleep 0.17; done
@@ -87,7 +132,7 @@ test_popup_does_not_stay_lit() {
 
 # a tab that needs input or a review: its title row is filled with the alert's colour, white text; not once seen; the buttons stay
 test_alert_fills_the_title() {
-  local a b c R f; strip_setup; trap t_teardown EXIT; "$ROOT/style.sh"; tmux select-pane -t $b
+  local a b c R f; strip_setup t_tabs; trap t_teardown EXIT; "$ROOT/style.sh"; tmux select-pane -t $b
   title() { tmux display -p -t $1 '#{E:pane-border-format}'; }
   outline_on T3; f=$(title $c); assert_has "$f" '#[bg=colour160 fg=colour231 bold]' 'filled' && assert_has "$f" 'range=control|2' 'still has its buttons' || return 1
   assert_not_has "$(title $a)$(title $b)" 'bg=colour160' 'only that tab' || return 1

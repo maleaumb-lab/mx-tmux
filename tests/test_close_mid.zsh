@@ -1,9 +1,7 @@
 # The middle-column tabs (above / below the dashboard) close too; the dashboard never moves.
-geo() { tmux display -p -t $1 '#{pane_left} #{pane_top} #{pane_width} #{pane_height}'; }
-alive() { tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$1"; }
 tcount() { tmux list-panes -t board -f '#{==:#{pane_floating_flag},0}' -F '#{@label}' | grep -c '^T'; }
 test_close_mid_takes_a_side_cell() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   BOARD=board "$ROOT/tabs.sh" add $(pid_of T1) >/dev/null
   d=$(pid_of DASHBOARD); before=$(geo $d); p=$(pid_of T2)
   close2 $p >/dev/null

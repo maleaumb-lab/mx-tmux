@@ -65,7 +65,7 @@ run_llm() {
   export MT_LLM_RUN=$launch
   {
     tmux set -p -t "$pane" @llm "$llm"
-    "$D/alerts.sh" apply "$pane" >/dev/null 2>&1 &!   # the tab takes its model's look at once
+    "$D/alerts.sh" apply "$pane" </dev/null >/dev/null 2>&1 &!   # the tab takes its model's look at once
     if [[ $llm == codex ]]; then
       local event handler
       handler=$(printf '%s' "/usr/bin/python3 -I ${(q)D}/codex-hook.py" | jq -Rs .) || return
@@ -82,7 +82,7 @@ run_llm() {
     if [[ $(tmux show -pv -t "$pane" @llm_run 2>/dev/null) == $launch ]]; then
       rm -f "$st/${pane#%}" "$st/${pane#%}.status.json" "$st/${pane#%}.produced"
       tmux set -pu -t "$pane" @state \; set -pu -t "$pane" @ack \; set -p -t "$pane" @llm shell \; set -pu -t "$pane" @codex_session \; set -pu -t "$pane" @llm_run
-      "$D/alerts.sh" apply "$pane"
+      "$D/alerts.sh" apply "$pane" </dev/null
     fi
   }
 }

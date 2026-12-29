@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Control board. ONE process per tmux server: its pane sits in the dashboard slot of the board on screen
 # (ws.sh moves it there on every switch), so it works out its board on every tick.
+# The helpers it starts get /dev/null, not its terminal: a zsh that starts while the terminal closes waits for ever for it.
 # Tick: 2 s while a tab works or you were active in the last minute, else 5 s; a key (ws.sh sends one) redraws at once.
 B=$'\e[1m'; G=$'\e[38;5;245m'; N=$'\e[0m'; Y=$'\e[38;5;220m'
 GRN=$'\e[38;5;41m'
@@ -74,7 +75,7 @@ legend() {  # legend <width> <rows left> : the cheatsheet. Each group says how i
 # ago <epoch> : AGO = "12s" / "5m" / "3h"; IDLE = "idle 1d 3h" once it is more than 24 h, else "" (no process started)
 ago() { local s=$(( EPOCHSECONDS - $1 )); mt_idle $s; IDLE=$REPLY; (( s < 60 )) && AGO="${s}s" || { (( s < 3600 )) && AGO="$((s/60))m" || AGO="$((s/3600))h"; }; }
 colours() {  # one settings read for every colour, and only again when the settings change
-  local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.input colours.review colours.working colours.highlight actions.enabled llm_look.enabled)}")
+  local -a v; v=("${(@f)$("$R/settings.sh" get-many colours.input colours.review colours.working colours.highlight actions.enabled llm_look.enabled </dev/null)}")
   ACT_ON=$v[5]   # the "✓ allow" / "▶ run" buttons (act.py)
   IN=$'\e[1;38;5;231m'; RV=$'\e[48;'"$(mt_sgr "$v[2]" '5;27');38;5;231;1m"
   GRN=$'\e[38;'"$(mt_sgr "$v[3]" '5;41')m"; HL=$(mt_sgr "$v[4]" '5;220')
@@ -109,7 +110,7 @@ while true; do
   rows=""; extra=""; ni=0; nr=0; nw=0; codex_status=(); key=""; anyw=0; lastact=0; dmap=""; tc=0; tx=0; tw=0; titles=""
   while IFS='|' read -r lab id cmd dir act ack vof ving llm ses wact pst sact slot shared fl tty nflag nshow ttl; do
     if [[ $ses == board* ]]; then
-      titles+="$id${ttl#* }"$'\n'
+      [[ $shared == SIDEBAR ]] || titles+="$id${ttl#* }"$'\n'      # (the bar's title is the face of the mascot: it changes all the time)
       [[ $pst == working ]] && anyw=1
       if [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]]; then   # totals over every board: Claude tabs, ChatGPT tabs, tabs at work
         case $llm in claude) ((tc++)) ;; codex) ((tx++)) ;; *) case $cmd in claude|[0-9]*.[0-9]*) ((tc++)) ;; codex) ((tx++)) ;; esac ;; esac
@@ -184,7 +185,7 @@ while true; do
   done < <(tmux list-panes -a -F '#{@label}|#{pane_id}|#{pane_current_command}|#{pane_current_path}|#{pane_active}|#{@ack}|#{@view_of}|#{@viewing}|#{@llm}|#{session_name}|#{window_active}|#{@state}|#{session_activity}|#{@slot}|#{@shared}|#{pane_floating_flag}|#{pane_tty}|#{@note_flag}|#{@note_show}|#{pane_title}' 2>/dev/null | sort -V)
   # a tab that shows a session of Claude Code's background service takes over its state (mt_bg.py): looked at when a title or a session record changed
   for f in ${MT_CLAUDE_SESSIONS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions}/*.json(N); do mt_stamp "$f"; titles+="$REPLY "; done
-  [[ $titles == "$lasttitles" ]] || { lasttitles=$titles; /usr/bin/python3 -I "$R/mt_bg.py" sync </dev/null >/dev/null 2>&1; }
+  [[ $titles == "$lasttitles" ]] || { lasttitles=$titles; [[ -n $MT_TICK_LOG ]] && print -r -- "bg" >> "$MT_TICK_LOG"; /usr/bin/python3 -I "$R/mt_bg.py" sync </dev/null >/dev/null 2>&1; }
   # helpers handed to the other model (agent.py): one row each while they run, and for 10 min after.
   # Python only starts when state/agents/ holds something that changed in the last 2 h.
   recent=($SD/agents/*(Nmh-2) $SD/agents/*/*(Nmh-2))
@@ -221,11 +222,11 @@ while true; do
   if [[ $key != "$lastkey" ]]; then
     lastkey=$key
     [[ -n $MT_TICK_LOG ]] && print -r -- "relabel $S" >> "$MT_TICK_LOG"
-    BOARD=$S "$R/lock.sh" check 2>/dev/null
-    BOARD=$S "$R/relabel.sh" 2>/dev/null   # labels + ✕ for new floating panes
-    for np in ${(f)"$(tmux list-panes -s -t "$S" -f '#{==:#{@note_show},1}' -F '#{pane_id}' 2>/dev/null)"}; do "$R/note.sh" sync $np 2>/dev/null; done   # note cards follow their tab
+    BOARD=$S "$R/lock.sh" check </dev/null >/dev/null 2>&1
+    BOARD=$S "$R/relabel.sh" </dev/null >/dev/null 2>&1   # labels + ✕ for new floating panes
+    for np in ${(f)"$(tmux list-panes -s -t "$S" -f '#{==:#{@note_show},1}' -F '#{pane_id}' 2>/dev/null)"}; do "$R/note.sh" sync $np </dev/null >/dev/null 2>&1; done   # note cards follow their tab
   fi
-  "$R/alerts.sh" apply 2>/dev/null       # safety net: alerts follow state even if a hook was missed (one scan for every board)
+  "$R/alerts.sh" apply </dev/null >/dev/null 2>&1       # safety net: alerts follow state even if a hook was missed (one scan for every board)
   if (( anyw || EPOCHSECONDS - lastact < ${MT_ACTIVE_WINDOW:-60} )); then wait=2; else wait=5; fi
   [[ -n $MT_TICK_LOG ]] && print -r -- "wait $wait" >> "$MT_TICK_LOG"
   read -t $wait -k 1 -s woke

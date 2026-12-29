@@ -1,4 +1,3 @@
-S() { "$ROOT/settings.sh" "$@"; }
 test_colours_reach_every_board_and_the_dashboard() {
   t_setup; t_board board-2 4; trap t_teardown EXIT
   local b f p=$(pid_of T1)
@@ -42,4 +41,23 @@ test_menu_passes_client_as_separate_argument() {
   t_env; trap t_teardown EXIT
   assert_has "$(MT_DRYRUN=1 S menu main /dev/ttys9)" "'-c' '/dev/ttys9'" menu-client &&
   assert_has "$(MT_DRYRUN=1 S custom colours.input /dev/ttys9)" "'-c' '/dev/ttys9'" prompt-client
+}
+test_pick_invalid_exits_zero_unchanged() {
+  t_env; trap t_teardown EXIT
+  S pick colours.input '#ff88' >/dev/null 2>&1; assert_eq $? 0 rc && assert_eq "$(S get colours.input)" colour160 unchanged
+}
+test_custom_prompt_no_comma_and_escaped() {
+  t_env; trap t_teardown EXIT
+  out=$(MT_DRYRUN=1 S custom colours.input)
+  p=${out#*-p }; p=${p%% set*}
+  assert_not_has "$p" "," no-comma && assert_has "$out" "%%%" escaped-input
+}
+test_custom_input_cannot_run_shell() {
+  t_tabs; trap t_teardown EXIT
+  f=$TMUX_TMPDIR/pwned
+  tmux set -g @mt_input "x'; touch $f; '"
+  S pick-input colours.input >/dev/null 2>&1
+  [[ ! -e $f ]] || { print "shell code ran"; return 1; }
+  tmux set -g @mt_input "#ff8800"; S pick-input colours.input >/dev/null 2>&1
+  assert_eq "$(S get colours.input)" "#ff8800" valid-input-applied
 }

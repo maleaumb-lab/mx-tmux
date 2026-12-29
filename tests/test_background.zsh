@@ -39,3 +39,16 @@ test_background_never_guesses() {
   hook twin PermissionRequest; assert_eq "$(st $p)" working 'two background sessions with one name: neither' || return 1
   rm $MT_CLAUDE_SESSIONS/*.json; print junk > $MT_CLAUDE_SESSIONS/a.json; hook bg Stop; "$ROOT/mt_bg.py" sync; assert_eq $? 0 'broken records are ignored'
 }
+# the bar's title is the face of the mascot, four times a second: no reason to look; a tab's title and a session record are
+test_only_real_session_changes_start_a_sync() {
+  export MT_TICK_LOG=$(mktemp) MT_ACTIVE_WINDOW=9999; t_setup; trap 't_teardown; rm -f $MT_TICK_LOG' EXIT
+  local p=$(pid_of T1) d=$(live DASHBOARD | cut -d' ' -f2) sb=$(live SIDEBAR | cut -d' ' -f2) n i
+  syncs() { grep -c '^bg' $MT_TICK_LOG; }
+  shows $p '✳ Fix the cards'; ticks 2; n=$(syncs)
+  tmux respawn-pane -k -t $sb "for i in 1 2 3 4 5 6 7 8 9; do printf '\\033]2;face %s\\007' \$i; sleep 0.1; done; exec sleep 600"
+  till 3 '[[ $(tmux display -p -t '$sb' "#{pane_title}") == "face 2" ]]'; ticks 2; till 3 '[[ $(tmux display -p -t '$sb' "#{pane_title}") == "face 9" ]]' || return 1; ticks 2
+  assert_eq "$(syncs)" $n 'a face starts nothing' || return 1
+  rec one '"sessionId":"one","kind":"bg","jobId":"j1","name":"Fix the cards","status":"busy"'; ticks 2
+  assert_eq "$(syncs)|$(st $p)" "$(( n + 1 ))|working" 'a session record: once, and the tab takes its state' || return 1
+  shows $p '✳ Another talk'; ticks 2; assert_eq "$(( $(syncs) > n + 1 ))" 1 'another title in a tab'
+}
