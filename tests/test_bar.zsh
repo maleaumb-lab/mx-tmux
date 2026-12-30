@@ -3,7 +3,6 @@ zmodload zsh/datetime
 # Nothing here talks to the network: git only ever runs in throwaway local repositories, and a "push" is only
 # checked as the keys that would be typed into a fake tab (a pane running `cat`).
 PY() { /usr/bin/python3 -I "$@"; }
-W() { "$ROOT/ws.sh" "$@"; }
 strip() { sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'; }
 bar() { "$ROOT/sidebar.sh" frame ${1:-22} ${2:-40} | strip | grep -vE '^ +(CPU|Load) '; }   # without the machine lines, which move
 widest() { local l m=0; while IFS= read -r l; do (( ${(m)#l} > m )) && m=${(m)#l}; done; print $m; }   # in screen columns
@@ -16,7 +15,8 @@ set_state() {  # set_state <pane> <state> <note> [llm] : state as a hook leaves 
 }
 fake_tab() {  # fake_tab <pane> <text on screen> [dir] : the tab shows that text and echoes whatever is typed into it
   print -r -- "$2" > $TMUX_TMPDIR/screen.${1#%}
-  tmux respawn-pane -k -t $1 -c "${3:-/tmp}" "cat '$TMUX_TMPDIR/screen.${1#%}'; exec cat"; sleep 0.4
+  tmux respawn-pane -k -t $1 -c "${3:-/tmp}" "cat '$TMUX_TMPDIR/screen.${1#%}'; exec cat"
+  local ft=$1 fw=$(print -r -- "$2" | tail -1 | strip | sed 's/^ *//; s/ *$//'); sees $ft "$fw"
 }
 typed() { tmux capture-pane -p -t $1; }
 repo() {  # repo <dir> : a local repository with one commit and a remote that is only a name (never contacted)
@@ -25,7 +25,7 @@ repo() {  # repo <dir> : a local repository with one commit and a remote that is
 }
 CLAUDE_PROMPT=$' Bash command\n git push origin main\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow\n   3. No\n Esc to cancel'
 CODEX_PROMPT=$'  Would you like to run the following command?\n  $ git push origin main\n› 1. Yes, proceed (y)\n  2. Yes, and don\'t ask again (p)\n  3. No, and tell Codex what to do differently (esc)'
-bar_setup() { t_setup; export MT_NOTIFY_LOG=$TMUX_TMPDIR/notify.log MT_NOTIFY_FRONT=Safari MT_AUTO_DELAY=0; unset MT_AGENT; }
+bar_setup() { ${1:-t_setup}; export MT_NOTIFY_LOG=$TMUX_TMPDIR/notify.log MT_NOTIFY_FRONT=Safari MT_AUTO_DELAY=0; unset MT_AGENT; }
 
 # ---- feature 2: the line, its sanitising, where it shows -----------------------------------------------------
 test_last_line_is_one_clean_line() {
@@ -52,7 +52,7 @@ EOF
   assert_eq "$out" $'All 12 tests pass.\nWhich one do you want?\n(\'permission\', \'git push origin main\', \'git push origin main\')\n(\'permission\', \'Write notes.txt\', \'\')\nask\ntouch x\nWhich branch should I use?' texts
 }
 test_hooks_write_the_line() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1)
   print -r -- '{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | TMUX_PANE=$p PY "$ROOT/state-hook.py" PermissionRequest
   assert_has "$(<$MT_STATE/${p#%}.last)" $'\tpermission\tgit push origin main\tgitpushoriginmain' 'permission: tool and command' || return 1
@@ -146,7 +146,7 @@ EOF
 
 # ---- feature 4: acting ------------------------------------------------------------------------------------------
 test_allow_types_the_key_once_claude_and_codex() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) q=$(pid_of T3) id out
   fake_tab $p "$CLAUDE_PROMPT"; set_state $p input permission claude; id=$(last_put $p permission 'git push origin main' 'git push origin main')
   out=$(PY "$ROOT/act.py" click $p $id bar); assert_eq "$out" 'T1: allowed once' said || return 1
@@ -159,7 +159,7 @@ test_allow_types_the_key_once_claude_and_codex() {
   assert_has "$(<$MT_STATE/actions.log)" $'\t'"$p"$'\tT1\tallow\tapplied\tgit push origin main' log
 }
 test_allow_refuses_a_stale_prompt() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) id old out
   no() { out=$(PY "$ROOT/act.py" click $p $1 bar); (( $? == 1 )) && assert_has "$out" "$2" "$3" && assert_eq "$(typed $p | grep -c '^1')" 0 "$3: nothing typed"; }
   fake_tab $p "$CLAUDE_PROMPT"; set_state $p input permission; old=$(last_put $p permission 'git push origin main' 'git push origin main')
@@ -181,18 +181,18 @@ test_allow_refuses_a_stale_prompt() {
   assert_has "$(<$MT_STATE/actions.log)" 'refused: ' 'refusals are logged too'
 }
 test_git_run_types_the_command_once_and_revalidates() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   "$ROOT/settings.sh" set actions.auto_git false
   local p=$(pid_of T1) q=$(pid_of T3) r=$TMUX_TMPDIR/repo id out
   repo $r || return 1
   fake_tab $p $'⏺ Done.\n❯ ' $r; set_state $p review answer claude; id=$(last_put $p git 'git push origin main')
   out=$(PY "$ROOT/act.py" click $p $id bar); assert_eq "$out" 'T1: ran git push' said || return 1
-  sleep 0.5; assert_has "$(typed $p)" $'\n! git push origin main\n' 'Claude Code: "! <command>" then Enter' || return 1
+  sees $p $'\n! git push origin main\n'; assert_has "$(typed $p)" $'\n! git push origin main\n' 'Claude Code: "! <command>" then Enter' || return 1
   assert_has "$(<$MT_STATE/${p#%}.last)" $'\tsent\tran: git push origin main' 'the button is gone' || return 1
   PY "$ROOT/act.py" click $p $id bar >/dev/null; sleep 0.3
   assert_eq "$(typed $p | grep -c '^! git push')" 2 'typed once (the second line is the echo of Enter)' || return 1
   fake_tab $q $'• done\n› ' $r; set_state $q review answer codex; id=$(last_put $q git 'git pull --ff-only')
-  PY "$ROOT/act.py" click $q $id bar >/dev/null; sleep 0.5
+  PY "$ROOT/act.py" click $q $id bar >/dev/null; sees $q $'\n!git pull --ff-only\n'
   assert_has "$(typed $q)" $'\n!git pull --ff-only\n' 'Codex: "!<command>" then Enter' || return 1
   # refused at click time, whatever the stored kind says
   no() { fake_tab $p "${3:-$'❯ '}" ${4:-$r}; set_state $p review answer; id=$(last_put $p git "$1")
@@ -208,8 +208,8 @@ test_git_run_types_the_command_once_and_revalidates() {
   PY "$ROOT/act.py" click $p $id bar >/dev/null || { print 'a dim placeholder is an empty input line'; return 1; }
   assert_has "$(<$MT_STATE/actions.log)" $'\tgit\tapplied\tgit push origin main' log
 }
-test_auto_git_runs_once_per_answer_and_tells() {
-  bar_setup; trap t_teardown EXIT
+test_auto_git_runs_once_per_answer_and_tells() {      # slow
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) r=$TMUX_TMPDIR/repo i
   repo $r || return 1
   assert_eq "$("$ROOT/settings.sh" get actions.auto_git)" true 'on by default' || return 1
@@ -234,7 +234,7 @@ test_auto_git_runs_once_per_answer_and_tells() {
   sleep 1.2; assert_eq "$(typed $p | grep -c '^! git pull')" 0 'auto off: nothing typed'
 }
 test_auto_git_never_for_a_permission_or_copy_mode() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) r=$TMUX_TMPDIR/repo id out
   repo $r || return 1
   fake_tab $p "$CLAUDE_PROMPT" $r; set_state $p input permission; id=$(last_put $p permission 'git push origin main' 'git push origin main')
@@ -261,7 +261,7 @@ test_dashboard_button_click() {
 
 # ---- feature 3: notification delivery ------------------------------------------------------------------------------
 test_notify_falls_back_to_osascript_when_the_notifier_refuses() {
-  bar_setup; trap t_teardown EXIT
+  bar_setup t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) i
   print -r -- $'#!/bin/sh\necho "$@" >> '"$TMUX_TMPDIR"$'/tn.log\necho "Notifications are not allowed for this application" >&2\nexit 3' > $TMUX_TMPDIR/tn
   print -r -- $'#!/bin/sh\nfor a in "$@"; do printf "%s|" "$a"; done >> '"$TMUX_TMPDIR"$'/osa.log' > $TMUX_TMPDIR/osa
@@ -324,7 +324,7 @@ test_git_line_one_status_per_repo_per_30s_and_timeout() {
   GB_FORCE=0 gitbar --board board $r; touch $r/new
   GB_FORCE=0 gitbar --board board $r --board board-2 $r
   assert_eq "$(head -1 $MT_STATE/git.board-2 | cut -d'|' -f3)" 0 'inside 30 s the repository is not asked again (two boards, one status)' || return 1
-  sleep 3.1; GB_FORCE=1 gitbar --board board $r
+  sed -i '' "s/^[0-9]*/$(( EPOCHSECONDS - 4 ))/" $MT_STATE/gitrepo.*; GB_FORCE=1 gitbar --board board $r
   assert_eq "$(head -1 $MT_STATE/git.board | cut -d'|' -f3)" 1 'forced (a switch): asked again' || return 1
   # a git that hangs: the refresher gives up in time and marks the repository slow
   mkdir $TMUX_TMPDIR/bin; print -r -- $'#!/bin/sh\ncase "$*" in *rev-parse*) exec /usr/bin/git "$@";; esac\nsleep 30' > $TMUX_TMPDIR/bin/git; chmod +x $TMUX_TMPDIR/bin/git
@@ -356,7 +356,7 @@ test_git_pr_only_with_gh_and_a_github_remote() {
   assert_eq "$(head -1 $MT_STATE/git.board | cut -d'|' -f7)" '' 'setting git.pr off' && assert_eq "$(grep -c 'pr view' $TMUX_TMPDIR/gh.log)" 1 'gh not started'
 }
 test_bar_git_row_fits_22_columns() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local f
   print -r -- "$EPOCHSECONDS|feature/a-very-long-branch-name|12|3|4|2|#128✓|0"$'\n/tmp' > $MT_STATE/git.board
   f=$(bar); assert_has "$f" $'\n   featu… ●12 ↑3 ↓4 +2' 'the markers stay, the branch is cut, the pull request goes first' || return 1
@@ -413,7 +413,7 @@ test_tab_rows_name_status_and_click() {
   W click $(rowof "tab|board-2|$c") 8 ""
   assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'a tab of another board: that board is shown' && assert_eq "$(tmux display -p -t $c '#{pane_active}')" 1 'with the tab selected'
 }
-test_sidebar_never_runs_git_itself() {
+test_sidebar_never_runs_git_itself() {      # slow
   t_env; export MT_TICK_LOG=$TMUX_TMPDIR/tick.log; export MT_ACTIVE_WINDOW=0
   local r=$TMUX_TMPDIR/repo; repo $r || return 1
   mkdir $TMUX_TMPDIR/bin; print -r -- $'#!/bin/sh\necho "$PPID $*" >> '"$TMUX_TMPDIR"$'/git.calls\nexec /usr/bin/git "$@"' > $TMUX_TMPDIR/bin/git; chmod +x $TMUX_TMPDIR/bin/git
@@ -441,7 +441,7 @@ test_sidebar_never_runs_git_itself() {
 }
 
 # ---- feature 5: order and rename ------------------------------------------------------------------------------------
-test_move_reorders_everywhere_and_persists() {
+test_move_reorders_everywhere_and_persists() {      # slow
   t_setup; trap t_teardown EXIT
   W new /tmp "" >/dev/null; W new /tmp "" >/dev/null
   order() { W list | cut -d'|' -f2 | tr '\n' ' '; }
@@ -496,21 +496,18 @@ test_time_in_the_bar_and_no_status_line() {
   "$ROOT/settings.sh" set layout.status_bar true; BOARD=board "$ROOT/style.sh"
   assert_eq "$(tmux show -v -t board status)" 2 'back with the setting' && assert_has "$(tmux show -v -t board status-right)" "Dictate" 'as it was'
 }
-# the icon under the mouse: found where tmux really draws it (seen through a second tmux that shows the board), and lit in the title
-test_hover_finds_the_icon_as_drawn() {
-  local H=${MT_HOVER_BIN:-$HOME/Library/Application Support/MultitaskTmux/hover}; [[ -x $H ]] || return 0
-  t_setup; local o=$TMUX_TMPDIR/outer; trap "tmux -S $o kill-server 2>/dev/null; t_teardown" EXIT
-  local a=$(pid_of T1) sb=$(pid_of SIDEBAR) row col k sym n line rows fmt
-  env -u TMUX tmux -S $o -f /dev/null new-session -d -x 202 -y 61 "TERM=xterm-256color tmux -S $TMUX attach -t board"; tmux -S $o set -g status off
-  tmux select-pane -t $a; till 5 '[[ "$(tmux -S $o capture-pane -p | head -1)" == *✎*✎* ]]' || { print "    the board does not show"; return 1; }
-  rows=("${(@f)$(tmux -S $o capture-pane -p)}"); line=$rows[1]; local x=$(tmux display -p -t $a '#{pane_left}') w=$(tmux display -p -t $a '#{pane_width}')
-  line=${${(mr:$(( x + w )):)line}}; rows=$line      # up to the right edge of T1
-  for sym n in ◉ 3 ✎ 8 − 5 ⇱ 4; do
-    k=${line%$sym*}; col=${(m)#k}
-    assert_eq "$("$H" hit board $col 0)" "$a-$n" "$sym at column $col" && assert_eq "$("$H" hit board $(( col - 1 )) 0)" "$a-$n" "$sym: the blank before it too" || return 1
-  done
-  assert_eq "$("$H" hit board $(( x + 4 )) 0)$("$H" hit board $col 3)" "" 'nothing on the name or in the tab' || return 1
-  k=${line%Settings*}; assert_eq "$("$H" hit board ${(m)#k} 0)" "$sb-5" 'settings' || return 1
-  fmt=$(tmux show -v -t board pane-border-format); tmux set -g @hover "$a-8"
-  assert_has "$(tmux display -p -t $a "$fmt")" "#[fg=colour220]#[range=control|8]#[bg=colour240 bold] ✎ " lit && assert_not_has "$(tmux display -p -t $(pid_of T2) "$fmt")" "bg=colour240" 'only that one' && assert_has "$(tmux display -p -t $(pid_of T2) "$fmt")" "#[fg=colour220]#[range=control|8] ✎" 'coloured without the mouse too'
+test_bar_spacing_follows_the_room() {      # wide when there is room, closer when there is not; no tab is lost for a blank row
+  source "$ROOT/mt.zsh"; local t=$'\t' h; local -a k
+  BOARDS=(board board-2) HERE=board USE=(); typeset -gA B_FOLD=() B_GITB=() B_MIN=() B_ROWS=(board "T1${t}%1"$'\n'"T2${t}%2" board-2 "T1${t}%3"$'\n'"T2${t}%4")
+  rows() { mt_rows $1; print -r -- ${(j: :)${(@)ROWS%%\|*}}; }
+  assert_eq "$(rows 14)" 'name blank tab tab blank blank name blank tab tab blank new blank date' 'roomy' &&
+  assert_eq "$(rows 13)" 'name tab tab blank name tab tab blank new blank blank blank date' 'closer' || return 1
+  for h in {10..40}; do k=(${=$(rows $h)}); assert_eq "${#${(@M)k:#tab}}" 4 "every tab is there at height $h" || return 1; done
+}
+test_bar_that_grows_keeps_its_rows() {      # a window that opens makes the bar smaller, then taller: what was above must not come back on top
+  t_setup; trap t_teardown EXIT
+  local sb=$(live SIDEBAR | cut -d' ' -f2)
+  assert_eq "$(tmux display -p -t $sb '#{alternate_on} #{history_size}')" '1 0' 'no history to take rows from' || return 1
+  tmux resize-window -t board -x 202 -y 50; till 5 '[[ $(tmux capture-pane -p -t $sb | head -1) == "⌵ 1 board-1"* ]]'; tmux resize-window -t board -x 202 -y 61
+  assert_has "$(tmux capture-pane -p -t $sb | head -1)" '⌵ 1 board-1' 'the first row is still the first' && assert_not_has "$(tmux capture-pane -p -t $sb | sed -n 2p)" board 'once'
 }

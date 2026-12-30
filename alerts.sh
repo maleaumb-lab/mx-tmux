@@ -11,7 +11,8 @@
 # The outline is the pane's own border, and a strip over the line it shares with a neighbour (strips); the row under the tabs takes the colour of each frame by itself (style.sh).
 # The window's outer left and right edges have no line: tmux draws none there.
 export PATH=/opt/homebrew/bin:/usr/bin:/bin
-zmodload zsh/datetime
+zmodload zsh/datetime; zmodload zsh/system
+exec </dev/null      # never the caller's terminal: a helper started while it closes would wait for ever
 R=${0:A:h}; ST=${MT_STATE:-$HOME/.config/tmux-board/state}; source "$R/mt.zsh"
 load() {   # the settings, from state/alerts.conf while neither settings file changed (a scan runs every 2 s, twice a second while something blinks)
   local v key f=$ST/alerts.conf; local -a c
@@ -51,18 +52,32 @@ opt() {  # opt <pane> <option> <value|""> : queue set or unset
   if [[ -z $3 ]]; then q set -p -u -t $1 $2; else q set -p -t $1 $2 "$3"; fi
 }
 # scan <phase> : phase 1 = blinking outlines lit, 0 = dark. Sets BLINKING=1 if any pane blinks (no subshell).
+# One at a time: a scan (hook, dashboard, blink loop) that listed the tabs before a change must not write after the scan of that change, or a strip or colour
+# that is over comes back until the next scan. The lock ends with its process; after 3 s a scan goes ahead without it.
+# Then the slow one may still wake up, so the lock is not enough: a scan leaves its mark in tmux (MT_SCAN) in the very call that lists the tabs, and tmux
+# takes its changes only while that mark is the last one. (In tmux's environment, hidden from the tabs: setting an option would redraw every window.)
+# tmux refuses a command line over 16 KB (about 30 new alerts at once): a large batch goes through a private file. The check is in that file, beside the
+# changes: tmux reads the file first, and another scan may come in between.
 scan() {
-  local phase=$1 sep=$'\x1f' blinking=0
+  local lk_fd rc
+  [[ -d $ST ]] && { : >> $ST/alerts.scan && zsystem flock -t 3 -i 0.01 -f lk_fd $ST/alerts.scan; } 2>/dev/null
+  scan_now $1; rc=$?
+  [[ -n $lk_fd ]] && zsystem flock -u $lk_fd 2>/dev/null
+  return $rc
+}
+scan_now() {
+  local phase=$1 sep=$'\x1f' blinking=0 mark=$$.$EPOCHREALTIME
   local id s fl st ack cmd lab act wact att al l t w h W H since sact fat slot llm lrun shared has lk
   local fill out blink c sh ws bs vis key lit here old=$(( EPOCHSECONDS - ${MT_BLINK_SECS:-10} ))
-  local own zoom hold busy title x k; local -a e; local -A BOX BS OWNC HAVE NOPE WANT; local -a on
+  local own zoom hold busy title x k gone=0; local -a e; local -A ZOOMED; local -A BOX BS OWNC HAVE NOPE WANT; local -a on
   Q=()
   while IFS=$sep read -r id s fl st ack cmd lab act wact att al l t w h W H since sact fat slot llm lrun shared has own zoom hold busy title; do
     if [[ $title == mt-strip* ]]; then
-      if [[ -n ${HAVE[$title]} ]]; then q kill-pane -t $id; else HAVE[$title]="$id $has"; fi
+      if [[ -n ${HAVE[$title]} ]]; then q kill-pane -t $id; gone=1; else HAVE[$title]="$id $has"; fi
       continue
     fi
     if [[ $s == board* && $wact == 1 ]]; then   # where every tab of a board on screen is; no strips under a pop-up or a zoomed tab, nor while the layout changes
+      [[ $zoom == 1 && $act == 1 ]] && ZOOMED[$s]=$id
       if [[ $fl == 1 || $zoom == 1 || $busy == 1 || ( ${att:-0} == 0 && -z $MT_ASSUME_ATTACHED ) ]] || (( ${hold:-0} > EPOCHSECONDS )); then NOPE[$s]=1
       else BOX[$id]="$l $((l + w)) $t $((t + h)) $s $act" OWNC[$id]=$own; fi
     fi
@@ -110,16 +125,24 @@ scan() {
     [[ $key == "$al" && ( -z $lk || $ws != "$lk" || $has == "$lk" ) ]] && continue   # (a look that something else removed is put back)
     opt $id window-style "$ws"; opt $id pane-border-style "$bs"; opt $id pane-active-border-style "$bs"; opt $id @lit "$lit"
     q set -p -t $id @al "$key"
-  done < <(tmux list-panes -a -F "#{pane_id}$sep#{session_name}$sep#{pane_floating_flag}$sep#{@state}$sep#{@ack}$sep#{pane_current_command}$sep#{@label}$sep#{pane_active}$sep#{window_active}$sep#{session_attached}$sep#{@al}$sep#{pane_left}$sep#{pane_top}$sep#{pane_width}$sep#{pane_height}$sep#{window_width}$sep#{window_height}$sep#{@since}$sep#{session_activity}$sep#{@focus_at}$sep#{@slot}$sep#{@llm}$sep#{@llm_run}$sep#{@shared}$sep#{window-style}$sep#{?pane_active,#{pane-active-border-style},#{pane-border-style}}$sep#{window_zoomed_flag}$sep#{@strip_hold}$sep#{@lock_busy}$sep#{pane_title}" 2>/dev/null)
+  done < <(tmux set-environment -gh MT_SCAN $mark ';' list-panes -a -F "#{pane_id}$sep#{session_name}$sep#{pane_floating_flag}$sep#{@state}$sep#{@ack}$sep#{pane_current_command}$sep#{@label}$sep#{pane_active}$sep#{window_active}$sep#{session_attached}$sep#{@al}$sep#{pane_left}$sep#{pane_top}$sep#{pane_width}$sep#{pane_height}$sep#{window_width}$sep#{window_height}$sep#{@since}$sep#{session_activity}$sep#{@focus_at}$sep#{@slot}$sep#{@llm}$sep#{@llm_run}$sep#{@shared}$sep#{window-style}$sep#{?pane_active,#{pane-active-border-style},#{pane-border-style}}$sep#{window_zoomed_flag}$sep#{@strip_hold}$sep#{@lock_busy}$sep#{pane_title}" 2>/dev/null)
   strips
-  for x k in ${(kv)HAVE}; do [[ -n ${WANT[$x]} ]] || q kill-pane -t ${k%% *}; done
+  [[ -n $MT_SCAN_GATE ]] && { : > $MT_SCAN_GATE; for (( k = 0; k < 400; k++ )); do [[ -e $MT_SCAN_GATE ]] || break; sleep 0.05; done; }      # tests only: a slow scan, until the test removes that file
+  for x k in ${(kv)HAVE}; do [[ -n ${WANT[$x]} ]] || { q kill-pane -t ${k%% *}; gone=1; }; done
+  (( gone )) && for k in $ZOOMED; do q if-shell -F -t $k '#{window_zoomed_flag}' '' "resize-pane -Z -t $k"; done      # tmux ends the zoom of a window that loses a pane: the tab you zoomed stays zoomed
   for x k in ${(kv)WANT}; do   # last: should one fail, everything else is done
     if [[ -n ${HAVE[$x]} ]]; then [[ ${HAVE[$x]#* } == "$k" ]] || q set -p -t ${HAVE[$x]%% *} window-style "$k"
     else      # tmux itself looks whether it is there already: two scans at once lay one
       e=(${(s.:.)x}); q if-shell -F -t $e[2] "#{m:*$x*,#{P:#{pane_title} }}" '' "new-pane -d -B none -T '$x' -s '$k' -t $e[2] -x 1 -y $e[6] -X $e[4] -Y $e[5] /bin/sh -c '$STRIP' strip $e[7] $e[6]"
     fi
   done
-  (( ${#Q} )) && tmux "${Q[@]}" 2>/dev/null
+  if (( ${#Q} )); then
+    k=""; for x in "${Q[@]}"; do [[ $x == ';' ]] && k+=' ;' || k+=" ${(qq)x}"; done      # one text: the check and the changes are one step for tmux
+    if (( ${#k} < 12000 )); then tmux if-shell -F "#{==:#{MT_SCAN},$mark}" "$k" 2>/dev/null
+    elif x=$(mktemp "${${TMPDIR:-/tmp}%/}/mt-alerts.XXXXXX"); then      # (mktemp: only this user can read it)
+      { print -r -- "if-shell -F '#{==:#{MT_SCAN},$mark}' ${(qq)k}" > $x && tmux source-file "$x" 2>/dev/null } always { rm -f -- "$x" }
+    fi
+  fi
   BLINKING=$blinking
 }
 start_blink() {

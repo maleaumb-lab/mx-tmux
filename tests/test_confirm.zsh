@@ -1,7 +1,6 @@
 T() { BOARD=board NOWIN=1 "$ROOT/tabs.sh" "$@" >/dev/null 2>&1; }
-alive() { tmux list-panes -a -F '#{pane_id}' | grep -qx -- "$1"; }
 test_close_needs_two_clicks() {
-  export MT_ARM_SECS=1; t_setup; trap t_teardown EXIT
+  export MT_ARM_SECS=1; t_tabs; trap t_teardown EXIT
   local p k out
   for k in 1 2 3 4; do assert_has "$(tmux list-keys -T root MouseDown1Control$k)" "|| true" "icon $k silent" || return 1; done
   T add $(pid_of T1); p=$(pid_of T1); tmux respawn-pane -k -t $p 'sleep 600'      # something runs in it

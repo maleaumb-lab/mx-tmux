@@ -1,7 +1,6 @@
 zmodload zsh/datetime
 # Hand-over notes: note.sh stores them; a saved note pins a card on its tab; the dashboard has one show / hide button per tab.
 PY() { /usr/bin/python3 -I "$@"; }
-W() { "$ROOT/ws.sh" "$@"; }
 cards() { tmux list-panes -a -f '#{==:#{@label},NOTE}' -F '#{pane_id}' | wc -l | tr -d ' '; }
 button_click() {  # button_click <dashboard pane> <text on the button> : click in the middle of that button
   local line row col; line=$(tmux capture-pane -p -t $1 | grep -n "$2" | head -1); row=$(( ${line%%:*} - 1 ))
@@ -10,7 +9,7 @@ button_click() {  # button_click <dashboard pane> <text on the button> : click i
 }
 
 test_note_set_get_clear() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1)
   print -r -- $'first line\nsecond line' | "$ROOT/note.sh" set $p
   assert_eq "$("$ROOT/note.sh" get $p)" $'first line\nsecond line' 'note read back' || return 1
@@ -25,15 +24,15 @@ test_saved_note_pins_a_card_that_never_takes_focus_and_is_not_a_tab() {
   t_setup; trap t_teardown EXIT
   local p=$(pid_of T1) c
   tmux select-pane -t $p
-  print -r -- 'Call Maxime back' | "$ROOT/note.sh" set $p; sleep 1
+  print -r -- 'Call Maxime back' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 1 ))'
   assert_eq "$(cards)" 1 'one card' || return 1
   c=$(tmux show -p -v -t $p @note_card)
-  assert_has "$(tmux capture-pane -p -t $c)" 'Call Maxime back' 'the card shows the note' || return 1
+  sees $c 'Call Maxime back'; assert_has "$(tmux capture-pane -p -t $c)" 'Call Maxime back' 'the card shows the note' || return 1
   assert_eq "$(tmux display -p '#{pane_id}')" $p 'the tab keeps the focus' || return 1
   BOARD=board "$ROOT/relabel.sh"
   assert_eq "$(tmux show -p -v -t $c @label)" NOTE 'relabel leaves the card alone' || return 1
   assert_eq "$(tmux show -p -v -t $c @closable)" 0 'no close icon' || return 1
-  print -r -- '' | "$ROOT/note.sh" set $p; sleep 0.3
+  print -r -- '' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 0 ))'
   assert_eq "$(cards)" 0 'deleting the note removes the card'
 }
 
@@ -54,7 +53,7 @@ test_dashboard_has_one_button_per_tab_and_no_note_text() {
 }
 
 test_card_border_has_only_hide_new_delete_and_they_work() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1) c b
   print -r -- 'x' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 1 ))'; c=$(tmux show -p -v -t $p @note_card)
   b=$(tmux display -p -t $c '#{T:pane-border-format}')
@@ -64,27 +63,27 @@ test_card_border_has_only_hide_new_delete_and_they_work() {
   assert_has "$(tmux list-keys -T root MouseDown1Control1)" 'border new' 'new is bound on the card' || return 1
   assert_has "$(tmux list-keys -T root MouseDown1Control2)" 'border delete' 'delete is bound on the card' || return 1
   assert_has "$(tmux list-keys -T root MouseDown1Control1)" 'tabs.sh' 'a tab keeps its + button' || return 1
-  "$ROOT/note.sh" border hide $c; sleep 0.5
+  "$ROOT/note.sh" border hide $c; till 5 '(( $(cards) == 0 ))'
   assert_eq "$(cards)" 0 'the Hide button hides the card' || return 1
   "$ROOT/note.sh" show $p; till 5 '(( $(cards) == 1 ))'; c=$(tmux show -p -v -t $p @note_card)
   "$ROOT/note.sh" delete $p $c; till 2 '[[ "$(tmux display -p -t $c "#{T:pane-border-format}")" == *"Delete?"* ]]' || { print 'armed label missing'; return 1; }
   assert_eq "$("$ROOT/note.sh" get $p)" x 'the first click only arms delete' || return 1
-  "$ROOT/note.sh" delete $p $c; sleep 0.5
+  "$ROOT/note.sh" delete $p $c; till 5 '(( $(cards) == 0 ))'
   assert_eq "$("$ROOT/note.sh" get $p)" '' 'the second click deletes the note' || return 1
   assert_eq "$(cards)" 0 'and its card'
 }
 
 test_hide_keeps_the_note_and_marks_it_hidden() {
-  t_setup; trap t_teardown EXIT
+  t_tabs; trap t_teardown EXIT
   local p=$(pid_of T1)
-  print -r -- 'x' | "$ROOT/note.sh" set $p; sleep 1
-  "$ROOT/note.sh" hide $p
+  print -r -- 'x' | "$ROOT/note.sh" set $p; till 5 '(( $(cards) == 1 ))'; assert_eq "$(cards)" 1 shown || return 1
+  "$ROOT/note.sh" hide $p; till 5 '(( $(cards) == 0 ))'
   assert_eq "$(cards)" 0 'hide removes the card' || return 1
   assert_eq "$(tmux show -p -v -t $p @note_show)" 0 'and marks it hidden' || return 1
   assert_eq "$("$ROOT/note.sh" get $p)" x 'note kept'
 }
 
-test_card_does_not_blink_and_never_moves_the_focus() {
+test_card_does_not_blink_and_never_moves_the_focus() {      # slow
   t_setup; trap t_teardown EXIT
   local p=$(pid_of T1) q=$(pid_of T3) c c2 i
   tmux select-pane -t $q

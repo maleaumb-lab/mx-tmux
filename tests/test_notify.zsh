@@ -3,8 +3,8 @@ zmodload zsh/datetime
 nt_put() {   # nt_put <pane> <state> [note] : the real mt_state.put, like a hook would call it
   /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mt_state; mt_state.put(*sys.argv[2:])' "$ROOT" "$@"
 }
-nt_setup() {  # nt_setup : board + a log file; sets LOG
-  t_setup
+nt_setup() {  # nt_setup [t_setup] : a board (the light one) + a log file; sets LOG
+  ${1:-t_tabs}
   export MT_NOTIFY_LOG=$TMUX_TMPDIR/notify.log MT_NOTIFY_FRONT=Safari
   unset MT_AGENT; LOG=$MT_NOTIFY_LOG
 }
@@ -14,7 +14,7 @@ nt_wait() {   # nt_wait <n> : wait for n log lines
   print "expected $1 notification(s), got $(nt_lines)"; return 1
 }
 nt_quiet() { sleep 0.8; assert_eq "$(nt_lines)" "$1" "$2"; }   # the notifier is asynchronous: give it time to (not) write
-nt_attach() { (sleep 25 | tmux -C attach -t board >/dev/null 2>&1 &); sleep 0.4; }
+nt_attach() { (sleep 25 | tmux -C attach -t board >/dev/null 2>&1 &); till 5 '[[ -n $(tmux list-clients -F x) ]]'; }
 
 test_notify_wording_and_when() {
   nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
@@ -40,7 +40,7 @@ test_notify_only_when_you_are_not_looking() {
   export MT_NOTIFY_FRONT=Safari; nt_put $p working; nt_put $p input permission; nt_wait 2 || return 1      # another app in front
   export MT_NOTIFY_FRONT=Terminal; tmux select-pane -t $(pid_of T3); nt_put $p working; nt_put $p input permission; nt_wait 3      # another tab
 }
-test_notify_settings_switch_it_off() {
+test_notify_settings_switch_it_off() {      # slow
   nt_setup; export MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
   local p=$(pid_of T1)
   "$ROOT/settings.sh" set notifications.enabled false
@@ -101,8 +101,8 @@ test_notify_click_goes_through_ws_or_tmux() {
   assert_has "$(tail -1 $LOG)" 'switch-client' 'no ws.sh: tmux switch-client'
 }
 # ---- with workspaces: one window, the boards share one sidebar / dashboard / CRM box
-test_notify_tab_on_a_board_that_is_not_on_screen() {
-  nt_setup; t_board board-2 4; export MT_NOTIFY_FRONT=Terminal MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
+test_notify_tab_on_a_board_that_is_not_on_screen() {      # slow
+  nt_setup t_setup; t_board board-2 4; export MT_NOTIFY_FRONT=Terminal MT_NOTIFY_WINDOW=0; trap t_teardown EXIT
   local x; for x in $(pid_of SIDEBAR) $(pid_of DASHBOARD) $(live CRM | cut -d' ' -f2) $(slot_of board-2 SIDEBAR) $(slot_of board-2 DASHBOARD) $(slot_of board-2 CRM); do
     /usr/bin/python3 -I "$ROOT/notify.py" $x review deliverable
   done

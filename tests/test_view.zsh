@@ -1,8 +1,7 @@
-geo() { tmux display -p -t $1 '#{pane_left} #{pane_top} #{pane_width} #{pane_height}'; }
 V() { BOARD=board NOWIN=1 "$ROOT/tabs.sh" view "$1" >/dev/null 2>&1; }
-setup_t3() { t_setup; t=$(pid_of T3); tmux respawn-pane -k -t $t 'sleep 600'; sleep 0.3; pid=$(tmux display -p -t $t '#{pane_pid}'); cell=$(geo $t); dash=$(geo $(pid_of DASHBOARD)); }
+setup_t3() { ${1:-t_setup}; t=$(pid_of T3); busy $t; pid=$(tmux display -p -t $t '#{pane_pid}'); cell=$(geo $t); dash=$(geo $(pid_of DASHBOARD)); }
 test_view_pops_session_out_big() {
-  setup_t3; trap t_teardown EXIT
+  setup_t3 t_tabs; trap t_teardown EXIT
   V $t
   assert_eq "$(tmux display -p -t $t '#{pane_floating_flag}')" 1 floating &&
   assert_eq "$(tmux display -p -t $t '#{pane_pid}')" "$pid" same-process || return 1
@@ -32,7 +31,7 @@ test_one_call_changes_leave_nothing_to_correct() {
   t_setup; t_board board-2 4; trap t_teardown EXIT; local a b ph
   state() { tmux list-panes -s -t "=board:" -F '#{pane_id} #{@label} #{@closable}'; tmux show -t board | grep '@lock_\|@can_add'; }
   sound() { local s=$(state); BOARD=board "$ROOT/relabel.sh"; BOARD=board "$ROOT/lock.sh" save; assert_eq "$(state)" "$s" "$1" && assert_has "$s" '@lock_busy 0' "$1: lock"; }
-  "$ROOT/settings.sh" set layout.banner_height 0; "$ROOT/layout.sh" to banner board; sleep 0.3
+  "$ROOT/settings.sh" set layout.banner_height 0; "$ROOT/layout.sh" to banner board
   a=$(pid_of T1); b=$(pid_of T3); BOARD=board "$ROOT/move.sh" R $a; assert_eq "$(pid_of T2)" $a arrow && sound arrow || return 1
   BOARD=board "$ROOT/tabs.sh" drop $a $(tmux display -p -t $b '#{pane_left} #{pane_top}' | read x y; print $(( x + 3 )) $y); assert_eq "$(pid_of T3)" $a drag && sound drag || return 1
   V $a; ph=$(tmux show -p -v -t $a @viewing); assert_eq "$(tmux show -p -v -t $ph @view_of) $(tmux display -p -t $a '#{pane_floating_flag}#{pane_active}')" "$a 11" popped && sound pop-up || return 1

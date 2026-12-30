@@ -88,8 +88,12 @@ fi
 # Claude's mascot, three characters wide, drawn by app/font/MultitaskTmuxMark.ttf (installed in ~/Library/Fonts); without it: its logo, or ✻
 typeset -g MT_MASCOT=0
 [[ -e ${MT_FONT:-$HOME/Library/Fonts/MultitaskTmuxMark.ttf} ]] && MT_MASCOT=1 MT_LOOK[claude.mark]=$'\U10CA40\U10CA41\U10CA42'
+# Codex has the OpenAI logo, as wide (app/font/MultitaskTmuxCodex.ttf); without it: the small logo above, or >_. It turns while Codex works (MT_SPIN, played by sidebar.sh; needs MultitaskTmuxSpin.ttf, else it is still). It takes the colours of the mascot: red = needs input, blue = to review
+[[ -e ${MT_CODEX_FONT:-$HOME/Library/Fonts/MultitaskTmuxCodex.ttf} ]] && MT_LOOK[codex.mark]=$'\U10CA90\U10CA91\U10CA92' MT_LOOK[codex.logo]=1
+typeset -ga MT_SPIN=()
+[[ -n $MT_LOOK[codex.logo] && -e ${MT_SPIN_FONT:-$HOME/Library/Fonts/MultitaskTmuxSpin.ttf} ]] && MT_SPIN=("$MT_LOOK[codex.mark]" $'\U10CA93\U10CA94\U10CA95' $'\U10CA96\U10CA97\U10CA98' $'\U10CA99\U10CA9A\U10CA9B')
 # While Claude works its mascot walks, looking left and right, winks, and whistles now and then: "face:seconds" steps, played by sidebar.sh, which also
-# puts the face in its own pane title ("face ..."), where the tab titles (style.sh) read it. Needs MultitaskTmuxFaces.ttf; else it is still.
+# puts the face in its own pane title ("face <the logo of Codex><the face>"), where the tab titles (style.sh) read it. Needs MultitaskTmuxFaces.ttf; else it is still.
 # In the other states it has one still face each (MT_FACE): dizzy, in red (claude.ask) = needs input, sunglasses, in blue (mt_review) = to review, smile = ready, asleep = idle.
 typeset -ga MT_ANIM=() MT_WHISTLE=(); typeset -gA MT_FACE=()
 [[ $MT_MASCOT == 1 && -e ${MT_FACES:-$HOME/Library/Fonts/MultitaskTmuxFaces.ttf} ]] && {
@@ -98,8 +102,15 @@ typeset -ga MT_ANIM=() MT_WHISTLE=(); typeset -gA MT_FACE=()
     $'\U10CA7D\U10CA7E\U10CA7F:0.25' $'\U10CA80\U10CA81\U10CA82:0.25' $'\U10CA7D\U10CA7E\U10CA7F:0.25' $'\U10CA80\U10CA81\U10CA82:0.25' "$MT_LOOK[claude.mark]:0.4"
     $'\U10CA83\U10CA84\U10CA85:0.25' $'\U10CA86\U10CA87\U10CA88:0.25' $'\U10CA83\U10CA84\U10CA85:0.25' $'\U10CA86\U10CA87\U10CA88:0.25' "$MT_LOOK[claude.mark]:0.9"
     $'\U10CA56\U10CA57\U10CA58:0.4' "$MT_LOOK[claude.mark]:0.8" )
-  MT_WHISTLE=( $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' "$MT_LOOK[claude.mark]:0.6" )   # now and then after a round: one time in MT_WHISTLE_ODDS (about once a minute)
+  MT_WHISTLE=( $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' $'\U10CA89\U10CA8A\U10CA8B:0.45' $'\U10CA8C\U10CA8D\U10CA8E:0.45' "$MT_LOOK[claude.mark]:0.6" )   # now and then after a round: one time in ten (about once a minute)
 }
+# The boards bar draws the same faces smaller, next to the logo of Codex: MT_SMALL[<face>] = that face at three quarters (MultitaskTmuxSmall.ttf; without it: as large as in the titles)
+typeset -gA MT_SMALL=()
+(( $#MT_FACE )) && [[ -e ${MT_SMALL_FONT:-$HOME/Library/Fonts/MultitaskTmuxSmall.ttf} ]] && MT_SMALL=(
+  "$MT_LOOK[claude.mark]" $'\U10CAA0\U10CAA1\U10CAA2' $'\U10CA56\U10CA57\U10CA58' $'\U10CAA6\U10CAA7\U10CAA8'      # still, winks
+  "$MT_FACE[ready]" $'\U10CAAC\U10CAAD\U10CAAE' "$MT_FACE[input]" $'\U10CAC1\U10CAC2\U10CAC3' "$MT_FACE[review]" $'\U10CAC7\U10CAC8\U10CAC9' "$MT_FACE[idle]" $'\U10CACA\U10CACB\U10CACC'
+  $'\U10CA7D\U10CA7E\U10CA7F' $'\U10CACD\U10CACE\U10CACF' $'\U10CA80\U10CA81\U10CA82' $'\U10CAD0\U10CAD1\U10CAD2' $'\U10CA83\U10CA84\U10CA85' $'\U10CAD3\U10CAD4\U10CAD5' $'\U10CA86\U10CA87\U10CA88' $'\U10CAD6\U10CAD7\U10CAD8'      # walks
+  $'\U10CA89\U10CA8A\U10CA8B' $'\U10CAD9\U10CADA\U10CADB' $'\U10CA8C\U10CA8D\U10CA8E' $'\U10CADC\U10CADD\U10CADE' )      # whistles
 # Which model runs in a tab, one rule for the title bar, the tab colours, the dashboard and the boards bar:
 #   tagged (@llm = one of MT_LLMS, set by ▷ and by the hooks): yes while ▷ owns the tab (@llm_run) or anything but a shell
 #   prompt is in front; not tagged (a Claude typed by hand whose tag was lost): by the name of the program in front.
@@ -132,6 +143,11 @@ mt_idle() {
 }
 mt_idle_text() { mt_idle "$1"; [[ -n $REPLY ]] && print -r -- "$REPLY"; true; }
 mt_stamp() { local -a zt; REPLY=0; zstat -A zt "$1" 2>/dev/null && REPLY="$zt[2].$zt[8].$zt[10]"; true; }
+mt_lib_stamp() {  # REPLY = the stamp of this file and of the fonts it looks for: the bar and the dashboard start again when it changes
+  local f s=""
+  for f in "$1" "$HOME/Library/Fonts/MXTmuxLogos.ttf" "${MT_FONT:-$HOME/Library/Fonts/MultitaskTmuxMark.ttf}" "${MT_FACES:-$HOME/Library/Fonts/MultitaskTmuxFaces.ttf}" "${MT_CODEX_FONT:-$HOME/Library/Fonts/MultitaskTmuxCodex.ttf}" "${MT_SPIN_FONT:-$HOME/Library/Fonts/MultitaskTmuxSpin.ttf}" "${MT_SMALL_FONT:-$HOME/Library/Fonts/MultitaskTmuxSmall.ttf}"; do mt_stamp "$f"; s+="$REPLY/"; done
+  REPLY=$s
+}
 mt_tty_time() { local -a zt; REPLY=0; [[ -n $1 ]] && zstat -A zt +mtime "$1" 2>/dev/null && REPLY=$zt[1]; true; }   # last read/write on a pane's terminal
 
 mt_review() {  # mt_review <colours.review> : REPLY = that colour for text and for the mascot; the default (a dark blue, made for backgrounds) lighter
@@ -239,15 +255,17 @@ mt_model() {
 
 # mt_rows <height> : ROWS[y+1] = "<kind>|<board>[|<pane>]" for row y of the bar:
 #   name|b  tab|b|pane  minhead|b  min|b|pane  git|b  sum|b (one row of counts instead of the tabs)  blank  new  date  use|n
-# When the bar is too short for everything it gives up, in this order: the blank rows, the git lines, the tabs of the other
+# When the bar is too short for everything it gives up, in this order: the wide spacing (a blank row under the name of a
+# board, two between boards), the blank rows, the git lines, the tabs of the other
 # boards (sum), the usage lines, the tabs of the board on screen (sum). What still does not fit is cut.
 mt_rows() {
   local H=$1 s r level nuse; typeset -ga ROWS
-  for level in {0..5}; do
+  for level in {-1..5}; do
     ROWS=(); nuse=0; (( level < 4 )) && nuse=$(( $#USE ? $#USE + 2 : 1 ))      # the date line, a blank row, the usage lines
     for s in $BOARDS; do
-      (( level < 1 && $#ROWS )) && ROWS+=("blank|")
+      (( $#ROWS )) && { (( level < 1 )) && ROWS+=("blank|"); (( level < 0 )) && ROWS+=("blank|"); }
       ROWS+=("name|$s"); (( B_FOLD[$s] )) && continue      # folded: its name alone
+      (( level < 0 )) && ROWS+=("blank|")
       if (( level < 3 || (level < 5) && ${#HERE} )) && [[ $level -lt 3 || $s == $HERE ]]; then
         for r in ${(f)B_ROWS[$s]}; do ROWS+=("tab|$s|${${r#*$'\t'}%%$'\t'*}"); done
         if [[ -n $B_MIN[$s] ]]; then (( level < 1 )) && ROWS+=("blank|"); ROWS+=("minhead|$s"); fi
