@@ -36,6 +36,19 @@ test_codex_hook_states() {
   assert_eq "$(llm_option "$pane" @state)" '' end && [[ ! -e $file ]]
 }
 
+# Claude shortens a long conversation in the middle of an answer and says "session started" again: the tab keeps its status
+test_claude_compaction_keeps_the_status() {
+  t_tabs; trap t_teardown EXIT
+  local p=$(pid_of T1) st
+  claude_event() { print -r -- "$2" | TMUX_PANE=$p "$ROOT/state-hook.py" $1; llm_option $p @state; }
+  assert_eq "$(claude_event SessionStart '{"source":"startup"}')" ready 'a new session' &&
+  assert_eq "$(claude_event UserPromptSubmit '{}')" working prompt &&
+  assert_eq "$(claude_event SessionStart '{"source":"compact"}')" working 'compacted: still at work' || return 1
+  st=$(claude_event Stop '{"last_assistant_message":"Done."}'); assert_eq "$st" review done &&
+  assert_eq "$(claude_event SessionStart '{"source":"compact"}')" review 'compacted later: still to review' &&
+  assert_eq "$(claude_event SessionStart '{"source":"clear"}')" ready 'cleared: a new one'
+}
+
 stub_llms() {
   export MT_CODEX_BIN=$TMUX_TMPDIR/codex-stub MT_CLAUDE_BIN=$TMUX_TMPDIR/claude-stub
   cat > "$MT_CODEX_BIN" <<'STUB'

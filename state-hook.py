@@ -72,7 +72,8 @@ def tag(llm):   # a Claude typed by hand (not through the ▷ launcher) still sh
 
 if event == "SessionStart":
     tag("claude")
-    put(pane, "ready")
+    if data.get("source") != "compact":   # a long conversation made shorter, often in the middle of an answer: what it was doing goes on
+        put(pane, "ready")
 elif event == "UserPromptSubmit":
     try: os.remove(base + ".produced")
     except FileNotFoundError: pass
