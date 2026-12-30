@@ -2,7 +2,7 @@
 snapshot() { see | sed "s#$TMUX_TMPDIR#TEST#g"; }
 see() {  # everything a script can see of the board: places, options, keys, hooks
   tmux list-panes -s -t '=board' -F '#{pane_id} #{pane_left},#{pane_top},#{pane_width},#{pane_height} #{pane_active} #{pane_current_path} #{pane_current_command} #{window_layout}' | sort
-  local p; for p in 0 1 2 3 4 5; do print "%$p"; tmux show -p -t %$p | grep -v '^@arrows'; done      # (@arrows: written by the live bar)
+  local p; for p in 0 1 2 3 4 5; do print "%$p"; tmux show -p -t %$p | grep -vE '^@(arrows|icons|al) '; done      # (@arrows, @icons: written by the live bar; @al: by the alert scan, whenever it has run)
   tmux show -t board | grep -v '^@focus_at'; tmux show -w -t board; tmux show-hooks -t board; tmux list-keys; tmux show -g | grep '^@'
 }
 test_light_board_is_like_the_real_one() {

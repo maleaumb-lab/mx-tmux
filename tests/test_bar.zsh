@@ -466,10 +466,10 @@ test_bar_controls_rename_and_move() {
   at() { W click $(rowof "name|board") $1 ""; bar 30 >/dev/null; }      # a click on the name row of `board`, then the bar as redrawn
   local f=$(bar 30); assert_has "$f" $'⌵ board-1             ✎ ▲ ▼ ✕ ' 'controls on the name row' || return 1
   assert_eq "$(print -r -- "$f" | grep -c '✎')" 1 'only on the board on screen' || return 1
-  assert_has "$(<$MT_STATE/bar.map)" '0|ctl|board|22|2' map || return 1
+  assert_has "$(<$MT_STATE/bar.map)" '1|ctl|board|22|2' map || return 1
   at 26; assert_eq "$(order)" 'board-2 board ' '▼ moves the board down' || return 1
   at 24; assert_eq "$(order)" 'board board-2 ' '▲ moves it back up' || return 1
-  local cmd=$(MT_DRYRUN=1 W click 0 22 "")
+  local cmd=$(MT_DRYRUN=1 W click 1 22 "")
   assert_has "$cmd" 'display-popup' '✎ opens the rename box' && assert_has "$cmd" 'BOARD=board ' 'for that board' && assert_has "$cmd" 'rename.py board' || return 1
   assert_has "$(MT_DRYRUN=1 W rename board-2 "")" 'BOARD=board-2 ' 'any board by command' || return 1
   at 5; assert_eq "$(live SIDEBAR | cut -d' ' -f1) $(order)" 'board board board-2 ' 'the rest of the row only shows the board' || return 1
@@ -498,14 +498,17 @@ test_bar_spacing_follows_the_room() {      # wide when there is room, closer whe
   source "$ROOT/mt.zsh"; local t=$'\t' h; local -a k
   BOARDS=(board board-2) HERE=board USE=(); typeset -gA B_FOLD=() B_GITB=() B_MIN=() B_ROWS=(board "T1${t}%1"$'\n'"T2${t}%2" board-2 "T1${t}%3"$'\n'"T2${t}%4")
   rows() { mt_rows $1; print -r -- ${(j: :)${(@)ROWS%%\|*}}; }
-  assert_eq "$(rows 14)" 'name blank tab tab blank blank name blank tab tab blank new blank date' 'roomy' &&
-  assert_eq "$(rows 13)" 'name tab tab blank name tab tab blank new blank blank blank date' 'closer' || return 1
+  assert_eq "$(rows 15)" 'blank name blank tab tab blank blank name blank tab tab blank new blank date' 'roomy' &&
+  assert_eq "$(rows 14)" 'blank name tab tab blank name tab tab blank new blank blank blank date' 'closer' &&
+  assert_eq "$(rows 11)" 'name tab tab name tab tab blank new blank blank date' 'close' && B_FOLD=(board 1 board-2 1) &&
+  assert_eq "$(rows 9)" 'blank name name blank new blank blank blank date' 'folded: no gap' && B_FOLD=(board-2 1) &&
+  assert_eq "$(rows 14)" 'blank name blank tab tab blank blank name blank new blank blank blank date' 'a gap after an open one' && B_FOLD=() || return 1
   for h in {10..40}; do k=(${=$(rows $h)}); assert_eq "${#${(@M)k:#tab}}" 4 "every tab is there at height $h" || return 1; done
 }
 test_bar_that_grows_keeps_its_rows() {      # a window that opens makes the bar smaller, then taller: what was above must not come back on top
   t_setup; trap t_teardown EXIT
   local sb=$(live SIDEBAR | cut -d' ' -f2)
   assert_eq "$(tmux display -p -t $sb '#{alternate_on} #{history_size}')" '1 0' 'no history to take rows from' || return 1
-  tmux resize-window -t board -x 202 -y 50; till 5 '[[ $(tmux capture-pane -p -t $sb | head -1) == "⌵ board-1"* ]]'; tmux resize-window -t board -x 202 -y 61
-  assert_has "$(tmux capture-pane -p -t $sb | head -1)" '⌵ board-1' 'the first row is still the first' && assert_not_has "$(tmux capture-pane -p -t $sb | sed -n 2p)" board 'once'
+  tmux resize-window -t board -x 202 -y 50; till 5 '[[ $(tmux capture-pane -p -t $sb | sed -n 2p) == "⌵ board-1"* ]]'; tmux resize-window -t board -x 202 -y 61
+  assert_has "$(tmux capture-pane -p -t $sb | sed -n 2p)" '⌵ board-1' 'the first board is still at the top' && assert_not_has "$(tmux capture-pane -p -t $sb | sed -n '1p;3p')" board 'once'
 }

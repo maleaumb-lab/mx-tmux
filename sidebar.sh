@@ -1,7 +1,7 @@
 #!/bin/zsh
 # sidebar.sh : the left bar. Lists the boards and, under each, its tabs one per row with what each one is doing, in the colours
 # from Settings; the board on screen is highlighted. One `tmux list-panes -a` per refresh, no jq / python in the loop.
-#  ⌵ Sales            ✎ ▲ ▼  ✕     ⌵ folds the board (> opens it; a dot tells when a folded one needs you); click = switch, ✕ twice = close; on the board on screen: rename, move up / down
+#  ⌵ Sales            ✎ ▲ ▼  ✕     ⌵ folds the board (> opens it; a folded one shows how many tabs it has); click = switch, ✕ twice = close; on the board on screen: rename, move up / down
 #    ▟█▙ T1 Audit  ○ review     a tab: Claude's mascot or the logo of Codex (three columns), $ shell; its label; the name you gave it; its status. Click = go to that tab
 #    ▟█▙ T2        ○ input            (what it asks, and the ✋, are in the tab itself and in the notification)
 #   ── minimized · 1 ─────     how many; a click lists them, another hides them (hidden to begin with)
@@ -33,16 +33,25 @@ save_map() {  # state/bar.map: the buttons of the frame just drawn ("row|ctl|boa
   print -rn -- "$MAP" >| $SD/bar.map.tmp 2>/dev/null && zf_mv -f $SD/bar.map.tmp $SD/bar.map 2>/dev/null && LASTMAP=$MAP
 }
 # ↗ of the minimized tabs: grey, blue like ⇱ under the mouse (app/hover names it in @hover)
-typeset -A ARROW; HOVER=""; LASTARROWS="-"
+typeset -A ARROW SPOT; HOVER=""; LASTARROWS="-"; LASTSPOTS="-"
 arrow() { local c=$G; [[ $HOVER == "$TMUX_PANE-r$1" ]] && c=$'\e[38;5;39m'; REPLY="$c$2 ↗ "$'\e[0m'; }   # arrow <row> <tint of the row>
-arrows() {  # the mouse moved on or off a ↗: only those are redrawn
+# ✎ ▲ ▼ ✕ of the boards: grey, in colour under the mouse. SPOT[<row>:<n>] = "<first column>:<last>:<colour of the row>:<what is drawn there>" (n: 0 ✎, 1 ▲, 2 ▼, 3 ✕)
+spot() {  # spot <row> <n> : REPLY = that icon as it looks now
+  local -a f=("${(@s.:.)SPOT[$1:$2]}"); local c=$G; (( $2 == 3 )) && c=$'\e[38;5;241m'
+  if [[ $HOVER == "$TMUX_PANE-r$1.$2" ]]; then case $2 in 0) c=$HI ;; 3) c=$'\e[38;5;203m' ;; *) c=$'\e[38;5;39m' ;; esac; fi
+  REPLY="$f[3]$c$f[4]"$'\e[0m'
+}
+arrows() {  # the mouse moved on or off a ↗ or an icon of a board: only those are redrawn
   local y o=""; HOVER=$(tmux show -gv @hover 2>/dev/null)
   for y in ${(k)ARROW}; do arrow $y "$ARROW[$y]"; o+=$'\e['"$(( y + 1 ));$(( OWN_W - 2 ))H$REPLY"; done
+  for y in ${(k)SPOT}; do spot ${y%:*} ${y#*:}; o+=$'\e['"$(( ${y%:*} + 1 ));$(( ${SPOT[$y]%%:*} + 1 ))H$REPLY"; done
   print -rn -- "$o"
 }
-tell_arrows() {  # their rows, for the hover helper
-  local a="${(on)${(k)ARROW}}"; [[ $a == "$LASTARROWS" ]] && return 0
-  tmux set -p -t "$TMUX_PANE" @arrows "$a" 2>/dev/null; LASTARROWS=$a
+tell_arrows() {  # where they are, for the hover helper: @arrows "<row> ...", @icons "<row>:<n>:<first column>:<last> ..."
+  local a="${(on)${(k)ARROW}}" k b=""; local -a f
+  for k in ${(on)${(k)SPOT}}; do f=("${(@s.:.)SPOT[$k]}"); b+="$k:$f[1]:$f[2] "; done
+  [[ $a == "$LASTARROWS" && $b == "$LASTSPOTS" ]] && return 0
+  tmux set -p -t "$TMUX_PANE" @arrows "$a" \; set -p -t "$TMUX_PANE" @icons "$b" 2>/dev/null; LASTARROWS=$a LASTSPOTS=$b
 }
 git_refresh() {  # git_refresh <forced 0|1> : ask gitbar.py (background) about the boards whose git line is old or whose tab moved
   local force=$1 s ttl now=$EPOCHSECONDS; local -a ask
@@ -178,8 +187,8 @@ idle_marks() {  # @idle = 1 on a Claude tab where nothing happened for a day (it
 frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the model already loaded
   local W=$1 H=$2 out=$'\e[H' i s r row kind y bg num tail name x cx pad n=$#BOARDS avail k
   local gts gb gd ga gh gm gpr gslow suf csuf lab id llm st seen sel nm mk mc NC=0; local -a gplain gcol
-  local dot; local -A R; local SW=$(( W - 10 )) ST_T ST_C ST_BG   # "  <mark> T2  " + status (less the names, when a tab has one)
-  MAP=""; FACE_AT=(); SPIN_AT=(); ARROW=(); mt_rows $H
+  local cnt; local -A R; local SW=$(( W - 10 )) ST_T ST_C ST_BG   # "  <mark> T2  " + status (less the names, when a tab has one)
+  MAP=""; FACE_AT=(); SPIN_AT=(); ARROW=() SPOT=(); mt_rows $H
   for s in $BOARDS; do for r in ${(f)B_ROWS[$s]} ${(f)B_MIN[$s]}; do R[${${r#*$'\t'}%%$'\t'*}]=$r; done; done
   # a column for the names of the tabs, as wide as the longest one shown, as far as the status leaves room (none in a narrow bar)
   pad=20; for row in ${(M)ROWS:#tab\|*}; do nm=${R[${row##*|}]}; nm=${"${(@ps:\t:)nm}"[7]}; k=${(m)#nm}
@@ -197,11 +206,8 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
           if [[ $F_input == true ]] && (( B_INU[$s] > 0 )); then bg=$SH_input
           elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
         fi
-        num="⌵ " dot=""
-        if (( B_FOLD[$s] )); then      # what waits inside: ○ red (input) or blue (review)
-          num="> "; k=$B_MIN[$s]
-          if (( B_IN[$s] > 0 )) || [[ $k == *$'\t'input$'\t'* ]]; then dot=$IN; elif (( B_RV[$s] > 0 )) || [[ $k == *$'\t'review$'\t'* ]]; then dot=$RV; fi
-        fi
+        num="⌵ " cnt=""
+        if (( B_FOLD[$s] )); then gcol=(${(f)B_MIN[$s]}); num="> " cnt=" · $(( B_TABS[$s] + $#gcol ))"; fi      # how many tabs are inside, minimized ones too
         tail="" x=0 k="" cx=0
         if (( n > 1 )); then
           if [[ ${B_ARMED[$s]} == 1 ]]; then tail=" ✕ Close? " x=10; else tail=" ✕ " x=3; fi
@@ -211,13 +217,20 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
           (( cx && n == 1 )) && { k=" ✎ " cx=3; }
           (( cx )) && MAP+="$y|ctl|$s|$(( W - x - cx + 1 ))|$r"$'\n'
         fi
-        avail=$(( W - ${#num} - x - cx - (${#dot} ? 2 : 0) )); name=${B_NAME[$s]}
+        avail=$(( W - ${#num} - x - cx - ${#cnt} )); name=${B_NAME[$s]}
+        (( avail < 4 )) && { (( avail += ${#cnt} )); cnt=""; }      # no room: the name goes first
         (( ${(m)#name} > avail )) && { fit "$name" $avail; name=$REPLY; }
         pad=$(( avail - ${(m)#name} )); (( pad < 0 )) && pad=0
         [[ $s == $HERE ]] && out+="${bg}${G}${num}${HI}${name}${N}${bg}" || out+="${bg}${G}${num}${N}${bg}${name}"
-        [[ -n $dot ]] && out+=" ${dot}○${N}${bg}"
-        out+="${(l:$pad:: :)}${G}${k}${N}${bg}"
-        if (( x == 10 )); then out+=$'\e[48;5;196;38;5;231;1m'"${tail}"; elif (( x == 3 )); then out+=$'\e[38;5;241m'"${tail}"; fi
+        [[ -n $cnt ]] && out+="${G}${cnt}${N}${bg}"
+        out+="${(l:$pad:: :)}"
+        # each icon with the blank before it, the same columns a click counts for it (ws.sh)
+        if (( cx == 3 )); then SPOT[$y:0]="$(( W - 3 )):$(( W - 1 )):$bg:$k"; spot $y 0; out+=$REPLY
+        elif (( cx )); then
+          (( r == 1 )) && out+="$bg "
+          for i in 0 1 2; do avail=$(( W - x - cx + 1 + r * i )); SPOT[$y:$i]="$(( avail - r + 1 )):$avail:$bg:${k[2 + r * i - r + 1,2 + r * i]}"; spot $y $i; out+=$REPLY; done
+        fi
+        if (( x == 10 )); then out+=$'\e[48;5;196;38;5;231;1m'"${tail}"; elif (( x == 3 )); then SPOT[$y:3]="$(( W - 3 )):$(( W - 1 )):$bg:$tail"; spot $y 3; out+=$REPLY; fi
         out+=$N ;;
       sum)
         if [[ $EN == true ]]; then

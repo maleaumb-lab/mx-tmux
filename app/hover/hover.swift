@@ -1,7 +1,7 @@
 // hover : tells the board which title-bar icon the mouse is over (tmux itself cannot see the mouse move without a button).
 // It reads the pointer's position from macOS (no permission needed: position only, no clicks, no keys), turns it into a character cell of the
 // Terminal window that shows a board, finds the icon there (the range=control|n marks of pane-border-format) and writes
-// "<pane>-<n>" ("<pane>-r<row>" for the ↗ of a minimized tab in the boards bar) to the global tmux option @hover; style.sh gives that icon its hover colour. Empty = no icon.
+// "<pane>-<n>" ("<pane>-r<row>" for the ↗ of a minimized tab in the boards bar, "<pane>-r<row>.<n>" for ✎ ▲ ▼ ✕ of a board there) to the global tmux option @hover; style.sh gives that icon its hover colour. Empty = no icon.
 //   hover watch <pid>              runs until that process (sidebar.sh) ends
 //   hover at <x> <y>              prints what is at a point of the screen, from its top left (checks)
 //   hover hit <session> <col> <row>   prints what is at a cell (tests)
@@ -20,7 +20,7 @@ let tmuxPath = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"].first { FileMan
 func tmux(_ a: String...) -> String { run(tmuxPath, a) }
 
 struct Icon { let first: Int, last: Int, name: String }
-struct Pane { let id: String, left: Int, top: Int, width: Int, height: Int, floating: Bool, arrows: [Int], icons: [Icon] }
+struct Pane { let id: String, left: Int, top: Int, width: Int, height: Int, floating: Bool, arrows: [Int], spots: [[Int]], icons: [Icon] }
 
 /// The icons of a title: what follows align=right ends at the pane's right edge.
 func icons(_ f: String, left: Int, width: Int) -> [Icon] {
@@ -39,11 +39,13 @@ func icons(_ f: String, left: Int, width: Int) -> [Icon] {
 }
 func panes(_ session: String) -> [Pane] {
     let sep = "\u{1f}"
-    let f = ["#{pane_id}", "#{pane_left}", "#{pane_top}", "#{pane_width}", "#{pane_height}", "#{pane_floating_flag}", "#{@arrows}", "#{E:pane-border-format}"].joined(separator: sep)
+    let f = ["#{pane_id}", "#{pane_left}", "#{pane_top}", "#{pane_width}", "#{pane_height}", "#{pane_floating_flag}", "#{@arrows}", "#{@icons}", "#{E:pane-border-format}"].joined(separator: sep)
     return tmux("list-panes", "-t", "=\(session):", "-F", f).split(separator: "\n").compactMap { line in
         let v = line.components(separatedBy: sep)
-        guard v.count == 8, let l = Int(v[1]), let t = Int(v[2]), let w = Int(v[3]), let h = Int(v[4]) else { return nil }
-        return Pane(id: v[0], left: l, top: t, width: w, height: h, floating: v[5] == "1", arrows: v[6].split(separator: " ").compactMap { Int($0) }, icons: icons(v[7], left: l, width: w))
+        guard v.count == 9, let l = Int(v[1]), let t = Int(v[2]), let w = Int(v[3]), let h = Int(v[4]) else { return nil }
+        return Pane(id: v[0], left: l, top: t, width: w, height: h, floating: v[5] == "1", arrows: v[6].split(separator: " ").compactMap { Int($0) }, 
+                    spots: v[7].split(separator: " ").map { $0.split(separator: ":").compactMap { Int($0) } }.filter { $0.count == 4 },     // row, n, first column, last
+                    icons: icons(v[8], left: l, width: w))
     }
 }
 func hit(_ all: [Pane], _ col: Int, _ row: Int) -> String {
@@ -53,6 +55,8 @@ func hit(_ all: [Pane], _ col: Int, _ row: Int) -> String {
         if let i = p.icons.first(where: { col >= $0.first && col <= $0.last }) { return "\(p.id)-\(i.name)" }
     }
     for p in over.map({ [$0] }) ?? all where p.arrows.contains(row - p.top) && col >= p.left + p.width - 3 && col < p.left + p.width { return "\(p.id)-r\(row - p.top)" }
+    // ✎ ▲ ▼ ✕ of the boards: sidebar.sh says where it drew them (@icons)
+    for p in over.map({ [$0] }) ?? all { if let i = p.spots.first(where: { $0[0] == row - p.top && col - p.left >= $0[2] && col - p.left <= $0[3] }) { return "\(p.id)-r\(i[0]).\(i[1])" } }
     return ""
 }
 
@@ -81,7 +85,7 @@ var sessions: [String: String] = [:], model: [Pane] = [], modelOf = "", modelAt 
 func show(_ v: String) {
     if v == shown { return }
     let was = shown; shown = v; _ = tmux("set", "-g", "@hover", v)
-    // the boards bar draws its ↗ itself: tell it (key h), once per bar
+    // the boards bar draws its ↗ and the icons of the boards itself: tell it (key h), once per bar
     for p in Set([was, v].filter { $0.contains("-r") }.map { String($0.prefix { $0 != "-" }) }) { _ = tmux("send-keys", "-t", p, "h") }
 }
 

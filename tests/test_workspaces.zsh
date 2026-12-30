@@ -83,8 +83,8 @@ test_sidebar_lists_boards_and_highlights_the_one_on_screen() {
   local f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')
   local -a L=("${(@f)f}")
   assert_eq "$(W list | cut -d'|' -f1-6)" $'1|board|board-1|0|0|0\n2|board-2|CRM dev|0|0|0' 'list: number, session, name, waiting, review, working' || return 1
-  assert_has "${L[1]}" "⌵ board-1" 'current marked, no title row' && assert_has "$f" $'\n⌵ CRM dev' 'second named' &&
-  assert_has "${L[3]}" "  $   T1 tmp  ○ shell" 'its tabs below it' && assert_has "$f" " + New board" new-row || return 1
+  assert_has "${L[2]}" "⌵ board-1" 'current marked, under a blank row' && assert_has "$f" $'\n⌵ CRM dev' 'second named' &&
+  assert_has "${L[4]}" "  $   T1 tmp  ○ shell" 'its tabs below it' && assert_has "$f" " + New board" new-row || return 1
   assert_has "$("$ROOT/sidebar.sh" frame 30 40)" $'\e[1;38;5;220mboard-1' 'highlight colour, bold' || return 1
   f=$(tmux display -p -t $(pid_of SIDEBAR) '#{E:pane-border-format}')
   assert_has "$f" " BOARDS " title && assert_eq "$(grep -o "range=control|." <<< "$f")" "range=control|5" 'its only button: settings' || return 1
@@ -114,7 +114,7 @@ test_click_rows_switch_close_new() {
   two; trap t_teardown EXIT
   local y=$(rowof 'name|board-2') k
   W click $y 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'name row = that board' || return 1
-  W click 0 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board 'row 0 = first board' || return 1
+  W click 1 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board 'row 1 = first board' || return 1
   W click $(( y - 1 )) 4 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board 'a blank row does nothing' || return 1
   W click 1 3 "" $(slot_of board-2 SIDEBAR); assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'a click on a placeholder brings the bar there' || return 1
   for k in 1 2 9; do assert_has "$(tmux list-keys -T prefix $k)" "ws.sh' switch-n $k" "Ctrl-b $k" || return 1; done
@@ -379,7 +379,7 @@ with Client() as window:
     window.wait(lambda: "⌵ board-2" in tmux("capture-pane", "-p", "-t", live("SIDEBAR", "#{pane_id}")), "the bar does not list board 2")
     window.drain(0.3)      # the hook of the new window has run
     top = int(live("SIDEBAR", "#{pane_top}"))
-    screen = tmux("capture-pane", "-p", "-t", live("SIDEBAR", "#{pane_id}")).split("\n")
+    screen = ("\n" + tmux("capture-pane", "-p", "-t", live("SIDEBAR", "#{pane_id}"))).split("\n")      # tmux() strips the blank row at the top
     window.click(4, top + next(i for i, l in enumerate(screen) if l.startswith("⌵ board-2")))      # the name of the second board
     window.wait(lambda: live("SIDEBAR") == "board-2" and live("DASHBOARD") == "board-2", "click on board 2: the live panes did not move")
     window.wait(lambda: tmux("list-clients", "-F", "#{session_name}") == "board-2", "click on board 2: the window did not switch, or a second one appeared")
@@ -387,7 +387,7 @@ with Client() as window:
     pane, left, ptop = next(l.split()[1:] for l in tmux("list-panes", "-t", "=board-2:", "-F", "#{@label} #{pane_id} #{pane_left} #{pane_top}").splitlines() if l.startswith("T3 "))
     window.click(int(left) + 5, int(ptop) + 5)
     window.wait(lambda: tmux("display", "-p", "-t", pane, "#{pane_active}") == "1", "a click in a tab no longer selects it")
-    window.click(4, top)                      # back to the first board
+    window.click(4, top + 1)                  # back to the first board
     window.wait(lambda: live("SIDEBAR") == "board", "click on board 1: the live panes did not come back")
     if live("SIDEBAR", "#{pane_active}") != "0": raise SystemExit("    the bar took the focus")
 PYTHON
@@ -560,7 +560,7 @@ test_switch_during_a_layout_change_waits() {      # slow
   done
 }
 
-# ⌵ folds a board to its name, > opens it; the click on the name still switches; a dot tells what waits inside
+# ⌵ folds a board to its name, > opens it; the click on the name still switches; its number of tabs is next to it, no dot
 test_fold_board() {
   two; trap t_teardown EXIT; local f y t=$(tmux list-panes -s -t '=board-2' -F '#{@label} #{pane_id}' | awk '$1=="T1"{print $2}')
   y=$(rowof 'name|board-2'); W click $y 0 ""
@@ -568,7 +568,8 @@ test_fold_board() {
   assert_has "$f" '> ' 'the > of a folded board' && assert_has "$f" '⌵ board-1' 'the other stays open' || return 1
   source "$ROOT/mt.zsh"; mt_model; mt_rows 40; assert_eq "$(print -rl -- $ROWS | grep 'board-2')" 'name|board-2' 'its name alone' || return 1
   tmux respawn-pane -k -t $t 'sleep 60'; tmux set -p -t $t @state input
-  f=$("$ROOT/sidebar.sh" frame 30 40); assert_has "$(print -r -- "$f" | grep -a '> ')" '○' 'a dot: something waits inside' || return 1
+  f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' | grep -a '> '); assert_has "$f" "> board-2 · $(print -r -- $B_ROWS[board-2] | grep -c .) " 'how many tabs' && assert_not_has "$f" '○' 'no dot' || return 1
+  tmux set -p -t $(pid_of T3) @min_board board-2; assert_has "$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')" "> board-2 · $(( $(print -r -- $B_ROWS[board-2] | grep -c .) + 1 )) " 'a minimized one counts too'; local ok=$?; tmux set -p -u -t $(pid_of T3) @min_board; (( ok == 0 )) || return 1
   W click $(rowof 'name|board-2') 5 ""; assert_eq "$(live SIDEBAR | cut -d' ' -f1)" board-2 'its name switches' || return 1
   W click $(rowof 'name|board-2') 0 ""; assert_eq "$(tmux show -v -t '=board-2:' @folded)" '' 'open again'
 }

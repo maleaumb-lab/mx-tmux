@@ -32,3 +32,26 @@ test_hover_finds_the_restore_arrow() {
   read -r x top w <<< "$(tmux display -p -t $sb '#{pane_left} #{pane_top} #{pane_width}')"
   assert_eq "$("$H" hit board $(( x + w - 2 )) $(( top + y )))" "$sb-r$y" 'found' && assert_eq "$("$H" hit board $(( x + w - 5 )) $(( top + y )))$("$H" hit board $(( x + w - 2 )) $(( top + y + 1 )))" "" 'only there'
 }
+# ✎ ▲ ▼ ✕ of the boards: found where the bar draws them, in colour under the mouse only, and where a click counts for the same icon
+test_hover_lights_the_icons_of_a_board() {
+  local REPLY; native hover || return; local H=$REPLY
+  t_setup; trap t_teardown EXIT; "$ROOT/ws.sh" new /tmp "" >/dev/null; "$ROOT/ws.sh" switch board ""
+  local sb=$(live SIDEBAR | cut -d' ' -f2) y y2 w x top n sym k line plain
+  y=$(rowof 'name|board') y2=$(rowof 'name|board-2')
+  row() { tmux capture-pane -e -p -t $sb | sed -n "$(( y + 1 ))p"; }
+  till 5 '[[ "$(tmux show -p -v -t $sb @icons)" == *"$y:2:"*"$y2:3:"* ]]' || { print "    the bar did not say where its icons are"; return 1; }
+  read -r x top w <<< "$(tmux display -p -t $sb '#{pane_left} #{pane_top} #{pane_width}')"
+  line=$(tmux capture-pane -p -t $sb | sed -n "$(( y + 1 ))p"); plain=$(row)
+  for sym n in ✎ 0 ▲ 1 ▼ 2 ✕ 3; do
+    k=${line%$sym*}; k=${(m)#k}
+    assert_eq "$("$H" hit board $(( x + k )) $(( top + y )))" "$sb-r$y.$n" "$sym" && assert_eq "$("$H" hit board $(( x + k - 1 )) $(( top + y )))" "$sb-r$y.$n" "the blank before $sym" || return 1
+    tmux set -g @hover "$sb-r$y.$n"; tmux send-keys -t $sb h
+    till 3 '[[ "$(row)" != "$plain" ]]' || { print "    $sym: no colour under the mouse"; return 1; }
+    assert_eq "$(tmux capture-pane -p -t $sb | sed -n "$(( y + 1 ))p")" "$line" "$sym: nothing moves" || return 1
+    case $n in 0) k='38;5;220m' ;; 3) k='38;5;203m' ;; *) k='38;5;39m' ;; esac
+    assert_has "${$(row)##*$k}" "$sym" "$sym in its colour" || return 1
+    tmux set -g @hover ""; tmux send-keys -t $sb h; till 3 '[[ "$(row)" == "$plain" ]]' || { print "    $sym stays coloured"; return 1; }
+  done
+  assert_eq "$("$H" hit board $(( x + 4 )) $(( top + y )))$("$H" hit board $(( x + w - 5 )) $(( top + y2 )))" "" 'not on the name, no ▲ ▼ on another board' &&
+    assert_eq "$("$H" hit board $(( x + w - 2 )) $(( top + y2 )))" "$sb-r$y2.3" '✕ of the other board'
+}

@@ -233,11 +233,14 @@ mt_model() {
 # board, two between boards), the blank rows, the git lines, the tabs of the other
 # boards (sum), the usage lines, the tabs of the board on screen (sum). What still does not fit is cut.
 mt_rows() {
-  local H=$1 s r level nuse; typeset -ga ROWS
+  local H=$1 s r level nuse prev; typeset -ga ROWS
   for level in {-1..5}; do
-    ROWS=(); nuse=0; (( level < 4 )) && nuse=$(( $#USE ? $#USE + 2 : 1 ))      # the date line, a blank row, the usage lines
+    ROWS=(); prev=""; (( level < 1 )) && ROWS=("blank|"); nuse=0; (( level < 4 )) && nuse=$(( $#USE ? $#USE + 2 : 1 ))      # the date line, a blank row, the usage lines
     for s in $BOARDS; do
-      (( $#ROWS )) && { (( level < 1 )) && ROWS+=("blank|"); (( level < 0 )) && ROWS+=("blank|"); }
+      if [[ -n $prev ]] && (( ! B_FOLD[$prev] )); then      # folded boards follow each other without a gap
+        (( level < 1 )) && ROWS+=("blank|"); (( level < 0 )) && ROWS+=("blank|")
+      fi
+      prev=$s
       ROWS+=("name|$s"); (( B_FOLD[$s] )) && continue      # folded: its name alone
       (( level < 0 )) && ROWS+=("blank|")
       if (( level < 3 || (level < 5) && ${#HERE} )) && [[ $level -lt 3 || $s == $HERE ]]; then
