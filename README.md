@@ -200,7 +200,7 @@ Writing one: `t_tabs` makes a light board (real panes, sizes, options, keys and 
 | `app/settings/` | settings window (SwiftUI, `--selftest`, `--snapshot <section> out.png`) |
 | `tabs.sh` | + / ✕ / − (minimize, restore) / ⇱ actions |
 | `lock.sh`, `move.sh`, `relabel.sh` | dashboard lock, arrow moves, position labels |
-| `mt_bg.py` | status of Claude sessions running in the background service ("← agents"), for the tab that shows them |
+| `mt_bg.py` | status of Claude sessions running in the background service ("← agents"), for the tab that shows them; any tab whose Claude was stopped (Esc, `/compact`) goes from working to ready, from Claude Code's own record |
 | `statusline-tee.sh` | status line wrapper: saves Context/Usage/Weekly for the dashboard, then prints claude-hud unchanged (same lines in every tab) |
 | `settings.sh`, `defaults.json` | settings store, ⚙ menus, apply to all boards |
 | `alerts.sh` | fill / outline / blink alerts, acknowledgement on focus, single blink loop; tab colours of the model look |

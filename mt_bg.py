@@ -7,7 +7,8 @@ No record or no matching title: nothing happens, the tab keeps what it had.
 
 state/bg/<session id> = "<state>|<time>|<note>"   what each background session last said, shown in a tab or not
 @bg (pane option)     = the background session the tab shows
-mt_bg.py sync         : tabs that now show another session take over its state (dashboard.sh, when a title or record changed)"""
+mt_bg.py sync         : tabs that now show another session take over its state (dashboard.sh, when a title or record changed);
+                        a tab, background session or not, whose Claude stopped without a word (Esc, /compact) goes from working to ready"""
 import json
 import os
 import re
@@ -104,8 +105,32 @@ def forget(sid):
             pass
 
 
+def stopped(recs, path):
+    """The tab says "working", but Claude Code itself went idle after that: an answer stopped with Esc, or /compact. No hook tells."""
+    try:
+        with open(path) as fh:
+            if fh.read().split("|", 1)[0] != "working":
+                return False
+        since = os.stat(path).st_mtime
+        return bool(recs) and all(r.get("status") == "idle" and float(r["statusUpdatedAt"]) / 1000 > since for r in recs)
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def settle(recs):
+    for r in recs:
+        if r.get("kind") == "bg" and stopped([r], saved(r["sessionId"])):
+            put(r["sessionId"], "ready")
+    for pane, now, sid, mine in tabs(recs):
+        if mine and not sid and not now:      # its own session; not one of another tmux server with the same pane number
+            its = [r for r in recs if r.get("kind") != "bg" and re.fullmatch(r"(board|mt-min).*\." + pane, str(r.get("tmux", "")))]
+            if stopped(its, mt_state.state_path(pane)):
+                mt_state.put(pane, "ready")
+
+
 def sync():
     recs = records()
+    settle(recs)
     status = {r["sessionId"]: r.get("status") for r in recs if r.get("kind") == "bg"}
     for pane, now, sid, mine in tabs(recs):
         if sid == now:

@@ -52,3 +52,25 @@ test_only_real_session_changes_start_a_sync() {
   assert_eq "$(syncs)|$(st $p)" "$(( n + 1 ))|working" 'a session record: once, and the tab takes its state' || return 1
   shows $p '✳ Another talk'; ticks 2; assert_eq "$(( $(syncs) > n + 1 ))" 1 'another title in a tab'
 }
+# Esc and /compact end an answer without any hook: Claude Code's own record then says idle, later than the last sign of work
+test_stopped_answer_goes_from_working_to_ready() {
+  t_setup; trap t_teardown EXIT
+  local p=$(pid_of T1) q=$(pid_of T3) d=$(pid_of DASHBOARD)
+  own() { rec own '"sessionId":"own","kind":"interactive","tmux":"'${3:-board}':@0.'$p'","name":"Mine","status":"'$1'","statusUpdatedAt":'$(( (EPOCHREALTIME + $2) * 1000 )); }
+  bg() { rec one '"sessionId":"one","kind":"bg","jobId":"j1","name":"Fix the cards","status":"'$1'","statusUpdatedAt":'$(( (EPOCHREALTIME + $2) * 1000 )); }
+  mine() { print -r -- "$2" | TMUX_PANE=$p "$ROOT/state-hook.py" $1; }
+  sync() { "$ROOT/mt_bg.py" sync; st ${1:-$p}; }
+  shows $p '✳ Mine'; shows $q '✳ Fix the cards'
+  own busy 0; mine UserPromptSubmit '{}'; assert_eq "$(sync)" working 'at work' || return 1
+  own idle -30; assert_eq "$(sync)" working 'idle before the message: an old word' || return 1
+  own idle 1 elsewhere; assert_eq "$(sync)" working 'a tab with the same number on another tmux server' || return 1
+  own idle 1; rec sub '"sessionId":"sub","kind":"interactive","tmux":"board:@0.'$p'","status":"busy"'; assert_eq "$(sync)" working 'another Claude still works in that tab' || return 1
+  rm $MT_CLAUDE_SESSIONS/sub.json; assert_eq "$(sync)" ready 'stopped' || return 1
+  mine UserPromptSubmit '{}'; mine Stop '{"last_assistant_message":"Done."}'; own idle 1; assert_eq "$(sync)" review 'finished: still to review' || return 1
+  mine PermissionRequest '{"tool_name":"Bash","tool_input":{"command":"ls"}}'; assert_eq "$(sync)" input 'a question still asks' || return 1
+  # a background session, seen by the dashboard itself; /compact in between changes nothing
+  bg busy 0; hook one UserPromptSubmit; assert_eq "$(sync $q)" working 'background: at work' || return 1
+  hook one SessionStart '"source":"compact"'; assert_eq "$(sync $q)" working 'shortened in the middle of an answer: goes on' || return 1
+  bg idle 1; tmux send-keys -t $d r; till 8 '[[ $(st '$q') == ready ]]'
+  assert_eq "$(st $q)|$(cut -d'|' -f1 $MT_STATE/bg/one)" 'ready|ready' 'background: stopped'
+}
