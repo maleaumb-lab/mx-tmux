@@ -4,6 +4,7 @@ tabs_on() { tmux list-panes -t "=${1:-board}:" -f '#{==:#{pane_floating_flag},0}
 
 test_minimize_keeps_it_running_lists_it_and_restores() {
   t_setup; trap t_teardown EXIT
+  tmux set -t "=board:" @min_open 1
   local p=$(pid_of T1) n=$(tabs_on) d=$(pid_of DASHBOARD) pid
   BOARD=board "$ROOT/tabs.sh" minimize $p
   assert_eq "$(tmux display -p -t $p '#{session_name}') $(tabs_on)" "board $n" 'a tab of the minimum grid stays' || return 1
@@ -11,10 +12,10 @@ test_minimize_keeps_it_running_lists_it_and_restores() {
   BOARD=board "$ROOT/tabs.sh" minimize $p
   assert_eq "$(tmux display -p -t $p '#{session_name} #{@min_board} #{@min_label} #{pane_pid}')" "mt-min board T1 $pid" 'parked, same process' &&
   assert_eq "$(tabs_on) $(pid_of DASHBOARD)" "$(( n - 1 )) $d" 'one tab less, dashboard stays' || return 1
-  assert_has "$("$ROOT/sidebar.sh" frame 22 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')" "minimized" 'its own section' && assert_has "$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' | grep -A1 minimized | tail -1)" "↗" 'its row'  || return 1
+  assert_has "$("$ROOT/sidebar.sh" frame 22 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g')" "minimized" 'its own section' && assert_has "$("$ROOT/sidebar.sh" frame 22 40)" 'minimized · 1' 'one' && assert_has "$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g' | grep -A1 minimized | tail -1)" "↗" 'its row'  || return 1
   local y=$(rowof "min|board|$p") w=$(tmux display -p -t $(pid_of SIDEBAR) '#{pane_width}')
   "$ROOT/sidebar.sh" frame $w $(tmux display -p -t $(pid_of SIDEBAR) '#{pane_height}') >/dev/null
-  "$ROOT/ws.sh" click $y 3 ""; "$ROOT/ws.sh" click $y $(( w - 4 )) ""      # its name, its status: nothing
+  "$ROOT/ws.sh" click $y 3 ""; "$ROOT/ws.sh" click $y $(( w - 4 )) ""      # its face, the end of its name: nothing
   assert_eq "$(tmux display -p -t $p '#{session_name}')" mt-min 'only ↗ restores' || return 1
   "$ROOT/ws.sh" click $y $(( w - 2 )) ""      # ↗
   assert_eq "$(tmux display -p -t $p '#{session_name} #{@min_board} #{pane_pid}')" "board  $pid" 'back on its board' && assert_eq "$(tabs_on)" $n same-count-again || return 1
@@ -56,7 +57,7 @@ test_title_bar_buttons() {
   assert_has "$(tmux list-keys -T root MouseDown1Control4)" "tabs.sh' minimize" minimize-binding
 }
 
-# a restored tab is always the last one, the others keep their order; while minimized its row has its name, face and status, no number
+# a restored tab is always the last one, the others keep their order; while minimized its row has its face and name, no number and no status; the line above counts them
 test_restored_tab_is_the_last_one() {      # slow
   t_setup; trap t_teardown EXIT
   "$ROOT/layout.sh" to banner board
@@ -70,11 +71,28 @@ test_restored_tab_is_the_last_one() {      # slow
     BOARD=board "$ROOT/tabs.sh" restore $p
     assert_eq "$(order)" "$before$p " "T$k of $#o" || return 1
   done
-  tmux set -p -t $o[2] @name Audit; tmux set -p -t $o[2] @llm claude; tmux set -p -t $o[2] @llm_run 1; tmux set -p -t $o[2] @state input
+  tmux set -t "=board:" @min_open 1; tmux set -p -t $o[2] @name Audit; tmux set -p -t $o[2] @llm claude; tmux set -p -t $o[2] @llm_run 1; tmux set -p -t $o[2] @state input
   BOARD=board "$ROOT/tabs.sh" minimize $o[2]; BOARD=board "$ROOT/tabs.sh" minimize $o[1]
+  assert_has "$("$ROOT/sidebar.sh" frame 30 40)" 'minimized · 2' 'how many' || return 1
   f=$("$ROOT/sidebar.sh" frame 30 40 | sed $'s/\e\\[[0-9;?]*[A-Za-z]//g'); print -r -- "$f" > $TMUX_TMPDIR/f
   f=$(grep -A2 minimized <<< $f)
-  assert_has "$f" "$CM Audit" 'name, no number' && assert_has "$f" '○ input ' status && assert_eq "$(grep -c ↗ <<< $f)" 2 'both rows' && assert_not_has "$f" ' T' 'no T number' || return 1
+  assert_has "$f" "$CM Audit" 'name, no number' && assert_not_has "$f" '○' 'no status' && assert_eq "$(grep -c ↗ <<< $f)" 2 'both rows' && assert_not_has "$f" ' T' 'no T number' || return 1
+}
+
+# the minimized tabs are one line with their count; a click on it lists them, another hides them; nothing else moves
+test_minimized_list_folds() {
+  t_setup; trap t_teardown EXIT; "$ROOT/layout.sh" to banner board
+  local p=$(pid_of T2) sb=$(pid_of SIDEBAR) y
+  BOARD=board "$ROOT/tabs.sh" minimize $p
+  bar() { tmux capture-pane -p -t $sb; }
+  till 5 '[[ "$(bar)" == *"minimized · 1"* ]]' || { print "    no line with the count"; return 1; }
+  assert_not_has "$(bar)" '↗' 'hidden to begin with' || return 1
+  y=$(rowof 'minhead|board'); "$ROOT/ws.sh" click $y 6 ""
+  till 5 '[[ "$(bar)" == *↗* ]]' || { print "    a click does not list them"; return 1; }
+  assert_eq "$(rowof 'minhead|board') $(rowof "min|board|$p")" "$y $(( y + 1 ))" 'listed under the line, which stays' || return 1
+  "$ROOT/ws.sh" click $y 6 ""
+  till 5 '[[ "$(bar)" != *↗* ]]' || { print "    another click does not hide them"; return 1; }
+  assert_has "$(bar)" 'minimized · 1' 'the count stays' && assert_eq "$(tmux display -p -t $p '#{session_name}')" mt-min 'still minimized'
 }
 
 # ↗ is grey, blue under the mouse (that the hover helper finds it where it is drawn: test_native.zsh)
@@ -82,7 +100,7 @@ test_restore_arrow_hover() {
   t_setup; trap t_teardown EXIT
   "$ROOT/layout.sh" to banner board
   local p=$(pid_of T2) sb=$(pid_of SIDEBAR) y
-  BOARD=board "$ROOT/tabs.sh" minimize $p; y=$(rowof "min|board|$p")
+  tmux set -t "=board:" @min_open 1; BOARD=board "$ROOT/tabs.sh" minimize $p; y=$(rowof "min|board|$p")
   till 5 '[[ "$(tmux show -p -v -t $sb @arrows)" == $y ]]' || { print "    the bar did not list its ↗"; return 1; }
   row() { tmux capture-pane -e -p -t $sb | sed -n "$(( y + 1 ))p"; }
   assert_has "$(row)" '↗' drawn && assert_not_has "$(row)" '38;5;39m' 'no colour' || return 1

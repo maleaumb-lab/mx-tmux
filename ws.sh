@@ -11,6 +11,7 @@
 #   ws.sh click <row> <col> [client] [pane]   a click in the sidebar
 #   ws.sh dash-click <row> <col> [client] <pane>   a click in the dashboard (its "✓ allow" / "▶ run" buttons)
 #   ws.sh fold <board>              fold / open it in the bar: a folded board shows its name alone (@folded)
+#   ws.sh fold-min <board>          list / hide its minimized tabs in the bar (@min_open); hidden = one line with their count
 #   ws.sh move <board> up|down      one place up / down in the bar (kept in @order; session names never change)
 #   ws.sh rename <board> [client]   the rename box for that board's name (@task_name)
 #   ws.sh adopt                     migrate boards created before the sidebar existed (idempotent)
@@ -201,6 +202,10 @@ kill_board() {  # the live panes leave first; every window looking at the board 
   post $other; wake
 }
 
+fold_min() {  # fold-min <board> : a click on "minimized · 2": lists the minimized tabs / hides them again (hidden to begin with)
+  if [[ $(tmux show -v -t "=$1:" @min_open 2>/dev/null) == 1 ]]; then tmux set -u -t "=$1:" @min_open; else tmux set -t "=$1:" @min_open 1; fi
+  resnap; wake
+}
 fold() {  # fold <board> : ⌵ / > in the bar
   if [[ $(tmux show -v -t "=$1:" @folded 2>/dev/null) == 1 ]]; then tmux set -u -t "=$1:" @folded; else tmux set -t "=$1:" @folded 1; fi
   resnap; wake
@@ -267,6 +272,7 @@ click() {  # rows come from mt_rows (the same map the bar draws from); buttons o
     tab) goto_tab $s "${row##*|}" "$c" ;;
     sum) switch $s "$c" ;;
     git) switch $s "$c" ;;
+    minhead) fold_min $s ;;
     min)     # a minimized tab goes back into its board by its ↗ only
       for hit in $map ""; do [[ $hit == "$y|min|${row##*|}|"* ]] && break; done
       [[ -n $hit ]] && (( x >= ${hit##*|} )) || return 0
@@ -418,6 +424,7 @@ case $1 in
   dash-click) dash_click "$2" "$3" "$4" "$5" ;;
   move) move "$2" "$3" ;;
   fold) fold "$2" ;;
+  fold-min) fold_min "$2" ;;
   rename) rename "$2" "$3" ;;
   adopt) adopt ;;
   list) list ;;

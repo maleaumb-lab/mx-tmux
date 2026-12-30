@@ -28,7 +28,7 @@ test_hover_finds_the_restore_arrow() {
   local REPLY; native hover || return; local H=$REPLY
   t_setup; trap t_teardown EXIT; "$ROOT/layout.sh" to banner board
   local p=$(pid_of T2) sb=$(pid_of SIDEBAR) y w x top
-  BOARD=board "$ROOT/tabs.sh" minimize $p; y=$(rowof "min|board|$p"); till 5 '[[ "$(tmux show -p -v -t '$sb' @arrows)" == '$y' ]]' || { print "    the bar did not list its ↗"; return 1; }
+  tmux set -t "=board:" @min_open 1; BOARD=board "$ROOT/tabs.sh" minimize $p; y=$(rowof "min|board|$p"); till 5 '[[ "$(tmux show -p -v -t '$sb' @arrows)" == '$y' ]]' || { print "    the bar did not list its ↗"; return 1; }
   read -r x top w <<< "$(tmux display -p -t $sb '#{pane_left} #{pane_top} #{pane_width}')"
   assert_eq "$("$H" hit board $(( x + w - 2 )) $(( top + y )))" "$sb-r$y" 'found' && assert_eq "$("$H" hit board $(( x + w - 5 )) $(( top + y )))$("$H" hit board $(( x + w - 2 )) $(( top + y + 1 )))" "" 'only there'
 }

@@ -4,8 +4,8 @@
 #  ⌵ Sales            ✎ ▲ ▼  ✕     ⌵ folds the board (> opens it; a dot tells when a folded one needs you); click = switch, ✕ twice = close; on the board on screen: rename, move up / down
 #    ▟█▙ T1 Audit  ○ review     a tab: Claude's mascot or the logo of Codex (three columns), $ shell; its label; the name you gave it; its status. Click = go to that tab
 #    ▟█▙ T2        ○ input            (what it asks, and the ✋, are in the tab itself and in the notification)
-#   ── minimized ─────────
-#    ▟█▙ Audit     ○ working ↗  a minimized tab: its name (or folder), no number; click = back on its board, as the last tab: click its ↗ (the rest of the row does nothing)
+#   ── minimized · 1 ─────     how many; a click lists them, another hides them (hidden to begin with)
+#    ▟█▙ Audit               ↗  a minimized tab: its name (or folder), no number, no status; click = back on its board, as the last tab: click its ↗ (the rest of the row does nothing)
 #     git: main ●3 ↑2 ↓1 +1        only in a git repository: branch, changed files, ahead / behind, other repositories, pull request
 #   + New board
 #   ──── 17:12 Mon 28 Dec ────   the time, above the usage
@@ -182,8 +182,7 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
   MAP=""; FACE_AT=(); SPIN_AT=(); ARROW=(); mt_rows $H
   for s in $BOARDS; do for r in ${(f)B_ROWS[$s]} ${(f)B_MIN[$s]}; do R[${${r#*$'\t'}%%$'\t'*}]=$r; done; done
   # a column for the names of the tabs, as wide as the longest one shown, as far as the status leaves room (none in a narrow bar)
-  pad=20; for row in ${(M)ROWS:#(tab|min)\|*}; do nm=${R[${row##*|}]}; nm=${"${(@ps:\t:)nm}"[7]}; k=${(m)#nm}
-    [[ $row == min* ]] && { (( k -= 3 )); pad=23; }      # its name starts where the others have their number; room for ↗
+  pad=20; for row in ${(M)ROWS:#tab\|*}; do nm=${R[${row##*|}]}; nm=${"${(@ps:\t:)nm}"[7]}; k=${(m)#nm}
     (( k > NC )) && NC=$k; done
   (( NC > W - pad )) && NC=$(( W - pad )); (( NC < 4 && W < 24 )) && NC=0
   (( NC )) && SW=$(( SW - NC - 1 ))
@@ -226,14 +225,12 @@ frame() {  # frame <width> <height> : draws the rows mt_rows chose, from the mod
           elif [[ $F_review == true ]] && (( B_RV[$s] > 0 )); then bg=$SH_review; fi
         fi
         summary $s $W; out+="${bg}${REPLY}${N}" ;;
-      minhead) k=$(( W - 16 )); (( k < 0 )) && k=0; out+=$'  \e[38;5;240m── '"${G}minimized"$' \e[38;5;240m'"${(l:$k::─:)}${N}${K}" ;;
-      min)    # like a tab, with its name in place of the number
+      minhead) gcol=(${(f)B_MIN[$s]}); nm="minimized · $#gcol"; k=$(( W - 7 - ${#nm} )); (( k < 0 )) && k=0; out+=$'  \e[38;5;240m── '"${G}${nm}"$' \e[38;5;240m'"${(l:$k::─:)}${N}${K}" ;;
+      min)    # its face and its name, on the whole row: no number, no status (the colour of the face tells)
         IFS=$'\t' read -r lab id llm st seen sel nm <<< "${R[${row##*|}]}"
-        k=$(( NC ? NC + 3 : 2 )); x=$SW; (( NC == 0 && W >= 18 )) && { k=8; (( SW -= 6 )); }
-        (( SW = SW > 3 ? SW - 3 : 0 ))
-        mark; status "$st" $seen; bg=$ST_BG; fit "$nm" $k; nm=$REPLY
-        fit "$ST_T" $SW; out+="${bg}  ${mc}${(mr:3:)mk}${N}${bg} ${nm}  ${ST_C}${REPLY}${N}"
-        SW=$x; ARROW[$y]=$bg; arrow $y "$bg"; out+=$REPLY; MAP+="$y|min|${row##*|}|$(( W - 3 ))"$'\n' ;;
+        mark; fit "$nm" $(( W > 9 ? W - 9 : 0 ))
+        out+="  ${mc}${(mr:3:)mk}${N} ${REPLY}"
+        ARROW[$y]=""; arrow $y ""; out+=$REPLY; MAP+="$y|min|${row##*|}|$(( W - 3 ))"$'\n' ;;
       tab)
         IFS=$'\t' read -r lab id llm st seen sel nm <<< "${R[${row##*|}]}"
         status "$st" $seen; bg=$ST_BG

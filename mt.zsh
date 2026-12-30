@@ -136,6 +136,7 @@ mt_sgr() {  # mt_sgr <colour setting> <fallback "5;N"> : colour part of an SGR s
 # mt_model [own pane id] : fills
 #   BOARDS (ordered: by @order when set (ws.sh move), then board, board-2, ...)  HERE (board that holds the live sidebar)
 #   B_FOLD 1 = folded (@folded, ws.sh fold): only its name is shown
+#   B_MINO 1 = its minimized tabs are listed (@min_open, ws.sh fold-min), else only their line with the count
 #   B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_CL B_CX   (per board; B_CL / B_CX = tabs running Claude / Codex)
 #   B_ROWS  one line per tab, by number: "label<TAB>pane<TAB>claude|codex|shell<TAB>status<TAB>seen 0|1<TAB>selected 0|1"
 #           status = input review working ready shell run:<program> idle:<seconds>;  B_MIN the same for minimized tabs
@@ -147,13 +148,13 @@ mt_sgr() {  # mt_sgr <colour setting> <fallback "5;N"> : colour part of an SGR s
 mt_model() {
   local own=$1 sep=$'\x1f' SD=${MT_STATE:-$HOME/.config/tmux-board/state} now=$EPOCHSECONDS
   local id s lab shared slot vof cmd llm st ack tn sact tty arm w h lrun ts f line; local -a zt
-  local ord fold pa wa pl dir mb ml nm kind stat p k n; local -A dirp; local -a keyed gl
-  typeset -gA B_FOLD B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_CL B_CX B_ORDER B_DIR B_DIRS B_GIT B_GITB B_GITDIR B_MIN B_ROWS
-  B_FOLD=() B_MIN=() B_ROWS=() B_ORDER=() B_DIR=() B_DIRS=() B_GIT=() B_GITB=() B_GITDIR=()
+  local ord fold mo pa wa pl dir mb ml nm kind stat p k n; local -A dirp; local -a keyed gl
+  typeset -gA B_FOLD B_MINO B_NAME B_IN B_INU B_RV B_WK B_TABS B_SHELLS B_IDLE B_ARMED B_CL B_CX B_ORDER B_DIR B_DIRS B_GIT B_GITB B_GITDIR B_MIN B_ROWS
+  B_FOLD=() B_MINO=() B_MIN=() B_ROWS=() B_ORDER=() B_DIR=() B_DIRS=() B_GIT=() B_GITB=() B_GITDIR=()
   typeset -ga BOARDS USE; typeset -g HERE="" ANY_WORKING=0 LAST_ACT=0 OWN_W=0 OWN_H=0
   typeset -A last busy
   B_NAME=() B_IN=() B_INU=() B_RV=() B_WK=() B_TABS=() B_SHELLS=() B_IDLE=() B_ARMED=() B_CL=() B_CX=() BOARDS=() USE=()
-  while IFS=$sep read -r id s lab shared slot vof cmd llm st ack tn sact tty arm w h lrun ord fold pa wa pl dir mb ml nm; do
+  while IFS=$sep read -r id s lab shared slot vof cmd llm st ack tn sact tty arm w h lrun ord fold mo pa wa pl dir mb ml nm; do
     [[ $id == $own ]] && { OWN_W=$w OWN_H=$h; }
     nm=${nm//[[:cntrl:]]/ }      # the name you gave the tab (✎), else its folder, as in its title; last field of its row
     [[ -n $nm ]] || { [[ $dir == $HOME ]] && nm=home || nm=${${dir:t}//[[:cntrl:]]/ }; }
@@ -170,7 +171,7 @@ mt_model() {
     (( sact > LAST_ACT )) && LAST_ACT=$sact
     if [[ -z ${B_TABS[$s]} ]]; then
       BOARDS+=($s); B_TABS[$s]=0 B_IN[$s]=0 B_INU[$s]=0 B_RV[$s]=0 B_WK[$s]=0 B_SHELLS[$s]=0 B_CL[$s]=0 B_CX[$s]=0 last[$s]=0 busy[$s]=0
-      B_NAME[$s]=${tn:-${s/%board/board-1}} B_ARMED[$s]=$arm B_ORDER[$s]=$ord B_FOLD[$s]=$(( ${fold:-0} == 1 ))
+      B_NAME[$s]=${tn:-${s/%board/board-1}} B_ARMED[$s]=$arm B_ORDER[$s]=$ord B_FOLD[$s]=$(( ${fold:-0} == 1 )) B_MINO[$s]=$(( ${mo:-0} == 1 ))
     fi
     [[ $shared == SIDEBAR ]] && HERE=$s
     [[ $lab == T<-> && -z $slot && -z $shared && -z $vof ]] || continue
@@ -204,7 +205,7 @@ mt_model() {
     (( ts > last[$s] )) && last[$s]=$ts
     [[ $stat != (input|working) ]] && (( ts > 0 && now - ts > 86400 )) && stat=idle:$(( now - ts ))
     B_ROWS[$s]+="$lab"$'\t'"$id"$'\t'"$kind"$'\t'"$stat"$'\t'"$(( ack == 1 ))"$'\t'"$(( pa == 1 && wa == 1 ))"$'\t'"$nm"$'\n'
-  done < <(tmux list-panes -a -F "#{pane_id}$sep#{session_name}$sep#{@label}$sep#{@shared}$sep#{@slot}$sep#{@view_of}$sep#{pane_current_command}$sep#{@llm}$sep#{@state}$sep#{@ack}$sep#{@task_name}$sep#{session_activity}$sep#{pane_tty}$sep#{@ws_armed}$sep#{pane_width}$sep#{pane_height}$sep#{@llm_run}$sep#{@order}$sep#{@folded}$sep#{pane_active}$sep#{window_active}$sep#{pane_last}$sep#{pane_current_path}$sep#{@min_board}$sep#{@min_label}$sep#{@name}" 2>/dev/null)
+  done < <(tmux list-panes -a -F "#{pane_id}$sep#{session_name}$sep#{@label}$sep#{@shared}$sep#{@slot}$sep#{@view_of}$sep#{pane_current_command}$sep#{@llm}$sep#{@state}$sep#{@ack}$sep#{@task_name}$sep#{session_activity}$sep#{pane_tty}$sep#{@ws_armed}$sep#{pane_width}$sep#{pane_height}$sep#{@llm_run}$sep#{@order}$sep#{@folded}$sep#{@min_open}$sep#{pane_active}$sep#{window_active}$sep#{pane_last}$sep#{pane_current_path}$sep#{@min_board}$sep#{@min_label}$sep#{@name}" 2>/dev/null)
   # the order of the bar: @order where ws.sh move set one, then board, board-2, board-3 ... (numeric)
   for s in $BOARDS; do
     k=${B_ORDER[$s]}
@@ -242,7 +243,7 @@ mt_rows() {
       if (( level < 3 || (level < 5) && ${#HERE} )) && [[ $level -lt 3 || $s == $HERE ]]; then
         for r in ${(f)B_ROWS[$s]}; do ROWS+=("tab|$s|${${r#*$'\t'}%%$'\t'*}"); done
         if [[ -n $B_MIN[$s] ]]; then (( level < 1 )) && ROWS+=("blank|"); ROWS+=("minhead|$s"); fi
-        for r in ${(f)B_MIN[$s]}; do ROWS+=("min|$s|${${r#*$'\t'}%%$'\t'*}"); done   # minimized tabs: click = restore
+        (( B_MINO[$s] )) && for r in ${(f)B_MIN[$s]}; do ROWS+=("min|$s|${${r#*$'\t'}%%$'\t'*}"); done   # minimized tabs, once their line is opened
       else
         ROWS+=("sum|$s")
       fi
